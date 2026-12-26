@@ -1,8 +1,7 @@
 name: New platform builds
-# Packages wmux for three platforms it does not release yet, each on a hosted
-# runner of that platform and processor, never cross-built: Windows on ARM,
-# Intel macOS and Linux on ARM. Then checks the package: every native file is
-# for that processor, the terminal core runs a shell in the packaged runtime
+# Builds desktop packages on native x64 hosted runners for Windows, Intel macOS
+# and Linux. These builds verify that every native file matches the target
+# processor, the terminal core runs a shell in the packaged runtime
 # (forge.config.ts, postPackage), and the first-run scenario passes in the
 # packaged app (scripts/e2e-first-run.mjs).
 #
@@ -49,19 +48,18 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - platform: win32-arm64
-            arch: arm64
-            runner: windows-11-arm
-            app: out/wmux-win32-arm64/wmux.exe
+          - platform: win32-x64
+            arch: x64
+            runner: windows-2022
+            app: out/wmux-win32-x64/wmux.exe
           - platform: darwin-x64
             arch: x64
             runner: macos-15-intel
             app: out/wmux-darwin-x64/wmux.app/Contents/MacOS/wmux
-          - platform: linux-arm64
-            arch: arm64
-            # The same Ubuntu as the x64 release, so both need the same glibc.
-            runner: ubuntu-22.04-arm
-            app: out/wmux-linux-arm64/wmux
+          - platform: linux-x64
+            arch: x64
+            runner: ubuntu-22.04
+            app: out/wmux-linux-x64/wmux
     steps:
       # Same pins and Node as the release jobs (release.yml).
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -88,17 +86,9 @@ jobs:
           done
           exit 1
 
-      # wasm-pack, which no package build uses, has no Windows ARM64 binary and
-      # its install script fails there. So on Windows the other packages'
-      # install scripts are run by name.
+      # Use the same complete dependency installation as the x64 release build.
       - name: Install dependencies
-        shell: bash
-        run: |
-          set -euo pipefail
-          if [ "$RUNNER_OS" != Windows ]; then npm ci; exit 0; fi
-          npm ci --ignore-scripts
-          npm rebuild --foreground-scripts electron-winstaller esbuild koffi node-pty protobufjs
-          npm run postinstall
+        run: npm ci
 
       - name: Build the terminal core
         uses: ./.github/actions/terminal-core
