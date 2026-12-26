@@ -79,7 +79,7 @@ jobs:
       # Pinned to the v1.12.5 commit. A tag can be moved; a SHA cannot. Bump it
       # deliberately after reading the diff — this action sees a repo secret.
       - name: Open Code Review
-        uses: alibaba/open-code-review@de86a3b8461833376ede9c1ad03cf267d9056432 # v1.14.5
+        uses: alibaba/open-code-review@a4057fb8d401866eeb54b7317802fcff27d78b5c # v1.15.1
         with:
           pr_number: ${{ steps.pr.outputs.pr_number }}
           base_ref: ${{ steps.pr.outputs.base_ref }}
