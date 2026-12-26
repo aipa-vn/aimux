@@ -72,6 +72,10 @@ const MANIFEST_URL = `https://github.com/${REPO}/releases/latest/download/${MANI
 // 업데이트 자동 확인 간격 (30분)
 const CHECK_INTERVAL_MS = 30 * 60 * 1000;
 
+// Security policy: this build must not contact update.electronjs.org or GitHub Releases.
+// Keep the updater UI handlers registered, but disable checks, downloads and installs.
+const AUTO_UPDATER_ENABLED = false;
+
 // The feed reply and the manifest are a few hundred bytes each. One that has
 // not arrived complete within this is stuck, not slow.
 const METADATA_REQUEST_TIMEOUT_MS = 30_000;
@@ -410,6 +414,11 @@ export class AutoUpdater {
     // updates" UI resolves cleanly (it gets a not-available reply off win32),
     // but only schedule background checks on a supported platform.
     this.registerIpcHandlers();
+
+    if (!AUTO_UPDATER_ENABLED) {
+      console.log('[AutoUpdater] disabled by security policy: no update checks, downloads, or installs');
+      return;
+    }
 
     if (process.env.NODE_ENV === 'development') {
       return;
@@ -752,6 +761,7 @@ export class AutoUpdater {
    *   polls pass false, so they only ever download and surface the button.
    */
   private async check(oneShot = false): Promise<void> {
+    if (!AUTO_UPDATER_ENABLED) return;
     // Defense in depth: never poll the update feed on an unsupported platform,
     // even if a caller invokes check() directly.
     if (!isUpdaterSupported) return;
@@ -986,7 +996,7 @@ export class AutoUpdater {
   private getNotice(): { instanceDisabled: boolean; verifyFailedVersion: string | null } {
     const failure = this.getVerifyFailure();
     return {
-      instanceDisabled: updatesOffForInstance(),
+      instanceDisabled: !AUTO_UPDATER_ENABLED || updatesOffForInstance(),
       verifyFailedVersion:
         failure && isVersionNewer(failure.version, app.getVersion()) ? normalizeVersion(failure.version) : null,
     };
@@ -1190,6 +1200,7 @@ export class AutoUpdater {
 
   private registerIpcHandlers(): void {
     ipcMain.handle(IPC.UPDATE_CHECK, async () => {
+      if (!AUTO_UPDATER_ENABLED) return { status: 'disabled' };
       if (process.env.NODE_ENV === 'development' || !isUpdaterSupported) {
         return { status: 'not-available' };
       }
@@ -1202,6 +1213,7 @@ export class AutoUpdater {
     });
 
     ipcMain.handle(IPC.UPDATE_INSTALL, async (_event, opts?: unknown) => {
+      if (!AUTO_UPDATER_ENABLED) return;
       // Explicit "Restart to install" button (surfaces after a background poll
       // downloaded an update). Shares performInstall with the one-shot path.
       // #1525 — `{ installAnyway: true }` is the "Install anyway" action on
@@ -1223,6 +1235,10 @@ export class AutoUpdater {
   private async performInstall(
     { skipSmartAppControlCheck = false }: { skipSmartAppControlCheck?: boolean } = {},
   ): Promise<void> {
+    if (!AUTO_UPDATER_ENABLED) {
+      console.warn('[AutoUpdater] install refused: disabled by security policy');
+      return;
+    }
     if (!isUpdaterSupported) {
       // No in-app installer on this platform — never download/launch an
       // installer built for another OS. The install paths below are
