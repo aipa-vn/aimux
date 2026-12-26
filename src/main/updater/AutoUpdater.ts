@@ -836,6 +836,7 @@ export class AutoUpdater {
    * surfaces UPDATE_ERROR, cleans up the temp file, and leaves no downloadedPath.
    */
   private async downloadUpdate(): Promise<void> {
+    if (!AUTO_UPDATER_ENABLED) return;
     if (!isUpdaterSupported) return;
     if (updatesOffForInstance()) return;
     // #1250: the enabled gate in check() runs when the poll STARTS. The
