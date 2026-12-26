@@ -1,13 +1,14 @@
-name: New platform builds
+name: x64 platform package builds
 # Builds desktop packages on native x64 hosted runners for Windows, Intel macOS
 # and Linux. These builds verify that every native file matches the target
 # processor, the terminal core runs a shell in the packaged runtime
 # (forge.config.ts, postPackage), and the first-run scenario passes in the
 # packaged app (scripts/e2e-first-run.mjs).
 #
-# The builds are unsigned and stay workflow artifacts for a week. Nothing here
-# publishes: release.yml does not build these platforms, and the in-app updater
-# does nothing on them (src/main/updater/AutoUpdater.ts).
+# These are unsigned verification packages retained as workflow artifacts for
+# a week. They are not releases and nothing here publishes. Windows/Linux x64
+# are also built by release.yml; this workflow independently verifies packaging
+# and first-run on native x64 hosted runners. Intel macOS is a separate preview.
 #
 # Not a required check. Runs on demand, weekly, and on pull requests that
 # change how a package is built; drafts are skipped.
