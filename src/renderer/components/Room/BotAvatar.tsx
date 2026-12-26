@@ -1,21 +1,14 @@
 // ─── A bot's avatar ──────────────────────────────────────────────────────────
 //
 // The owner's picture for the bot (BotProfile.avatar, a small square PNG main
-// wrote), or, without one, the bot's Mochi character (owner decision
-// 2026-10-16): the character of its identity colour slot, so a bot keeps its
-// character everywhere and a room's bots never share one while the eight
-// last (DESIGN.md, Bots page: Avatars). It breathes, blinks and twitches at
-// rest and hops while its bot works (`working`); botAvatar.css holds the
-// motion. Identity colours are never state colours, so a character can never
-// read as a status. `botInitials` stays for the places that write a name's
-// letters.
+// wrote), or, without one, the bot's initials in its stable identity colour.
+// Identity colours are never state colours, so a bot can never read as an error,
+// caution, or completed task. `botInitials` is also used wherever a bot's name
+// is shortened to a compact mark.
 //
 // Decorative by default (the name is always written beside it); pass `alt`
 // where the avatar stands alone.
-import { useEffect, useId, useRef } from 'react';
 import { IDENTITY_SPREAD, identityHueIndexes, isIdentitySlot, type BotProfile, type IdentityBot as SharedIdentityBot } from '../../../shared/bot';
-import { MOCHI_CHARACTERS, type MochiCharacter } from './mochiCharacters';
-import './botAvatar.css';
 
 type T = (key: string, vars?: Record<string, string | number>) => string;
 
@@ -37,16 +30,8 @@ export function botInitials(name: string, fallback: string): string {
   return (first + (second && !SYLLABIC_RE.test(second) ? second : '')).toLocaleUpperCase();
 }
 
-/**
- * Bot identity colours (owner decision 2026-10-14: each bot is told apart by
- * its own colour, as in the reference messenger; since 2026-10-16 each colour
- * is a Mochi character's body, MOCHI_CHARACTERS in the same order). An identity
- * colour is never a state colour: no red, orange, yellow or green — the
- * error, needs-you, caution and done meanings keep those. Each hue is mixed
- * toward the look's `--text-main`, so it darkens on a light look and lightens
- * on a dark one and reads on `--bg-base` as a name.
- */
-export const BOT_IDENTITY_HUES = ['#3d6ff5', '#5b5bd6', '#7c4ddb', '#9d3fd1', '#c0359f', '#0b8fb0', '#2a8fd8', '#5a6b8c'] as const;
+/** Independent identity-colour palette for AIMux bot initials. */
+export const BOT_IDENTITY_HUES = ['#C829D6', '#2929D6', '#2954D6', '#298ED6', '#6329D6', '#29B9D6', '#8E29D6', '#D6298D'] as const;
 
 function idHash(botId: string): number {
   let h = 0;
@@ -54,8 +39,8 @@ function idHash(botId: string): number {
   return h;
 }
 
-// The spread order and the pure assignment live in shared/bot.ts, where main
-// gives each bot its slot at create (BotProfile.hue).
+// The spread order and the pure assignment live in shared/bot.ts, where
+// main gives each bot its slot at create (BotProfile.hue).
 export { IDENTITY_SPREAD, identityHueIndexes };
 
 type IdentityBot = SharedIdentityBot & Pick<BotProfile, 'hue'>;
@@ -82,7 +67,7 @@ export function noteBotIdentities(bots: readonly IdentityBot[], complete = false
 }
 
 // A removed bot's colour, from its tombstone (main's bots.json `removed`):
-// its old cards keep the face it had.
+// its old cards keep the colour it had.
 const removedHues = new Map<string, number>();
 
 /** Records removed bots' colour slots (useRoomSync loadRoomActors, and the
@@ -95,55 +80,16 @@ function hueIndex(botId: string): number {
   return assigned.get(botId)?.index ?? removedHues.get(botId) ?? idHash(botId) % BOT_IDENTITY_HUES.length;
 }
 
-/** A bot's colour slot now (kept with it when it is removed). */
+/** A bot's identity-colour slot now (kept with it when it is removed). */
 export function botHueIndex(botId: string): number {
   return hueIndex(botId);
 }
 
-/** A bot's identity colour, as CSS (the same bot, the same colour). */
+/** A bot's identity colour, as CSS, mixed toward the current look's text
+ *  colour so it remains legible on both light and dark backgrounds. */
 export function botIdentityColor(botId: string): string {
   const hue = BOT_IDENTITY_HUES[hueIndex(botId)];
   return `color-mix(in oklab, ${hue} 72%, var(--text-main))`;
-}
-
-/** A bot's character: the one of its identity colour slot (the same bot,
- *  the same character and colour). */
-export function botCharacter(botId: string): MochiCharacter {
-  return MOCHI_CHARACTERS[hueIndex(botId)];
-}
-
-/** At this edge and under, a character only blinks: pill stacks and tiny
- *  marks stay still. */
-export const SMALL_AVATAR_PX = 24;
-
-// One observer for every animated avatar: an avatar off screen (or in a
-// hidden panel) is paused, so a long list costs nothing. Without
-// IntersectionObserver every avatar plays.
-let observer: IntersectionObserver | null = null;
-function offscreenObserver(): IntersectionObserver | null {
-  if (typeof IntersectionObserver === 'undefined') return null;
-  observer ??= new IntersectionObserver((entries) => {
-    for (const e of entries) e.target.toggleAttribute('data-avatar-offscreen', !e.isIntersecting);
-  });
-  return observer;
-}
-
-/** The neutral mark of a bot not made yet: a grey mochi, still. */
-function PlaceholderMochi() {
-  return (
-    <>
-      <g style={{ fill: 'var(--text-muted)' }}>
-        <ellipse cx="8.4" cy="21.5" rx="3" ry="1.65" />
-        <ellipse cx="15.6" cy="21.5" rx="3" ry="1.65" />
-        <circle cx="12" cy="13.4" r="8.4" />
-      </g>
-      <g style={{ fill: 'var(--bg-base)' }}>
-        <ellipse cx="9.1" cy="12.6" rx="1.5" ry="1.8" />
-        <ellipse cx="14.9" cy="12.6" rx="1.5" ry="1.8" />
-        <path d="M9.7 15.55C10.55 17.4 13.45 17.4 14.3 15.55C13.2 16.5 10.8 16.5 9.7 15.55Z" />
-      </g>
-    </>
-  );
 }
 
 export interface BotAvatarProps {
@@ -155,34 +101,19 @@ export interface BotAvatarProps {
   alt?: string;
   /** Kept for callers that pass a translator; the mark has no words. */
   t?: T;
-  /** A bot not made yet (the add form): a neutral grey mochi, no identity
-   *  and no motion. */
+  /** A bot not made yet (the add form): a neutral plus mark without an
+   *  assigned identity colour. */
   placeholder?: boolean;
-  /** The bot is running now: its character hops (not at SMALL_AVATAR_PX and
-   *  under). Pass it only where it reads as "busy now". */
+  /** The bot is running now: show a small activity dot. */
   working?: boolean;
 }
 
 export default function BotAvatar({ bot, size, className, alt, placeholder = false, working = false }: BotAvatarProps): React.ReactElement {
-  const ref = useRef<HTMLSpanElement>(null);
-  // This instance's own gradient id: the same character can be on the page
-  // many times, some in hidden panels, so ids are never shared.
-  const gid = `bot-avatar-${useId().replace(/[^\w-]/g, '')}`;
   const picture = typeof bot.avatar === 'string' && bot.avatar.startsWith(AVATAR_PREFIX) ? bot.avatar : null;
-  const animated = picture === null && !placeholder;
-  useEffect(() => {
-    const el = ref.current;
-    const obs = animated ? offscreenObserver() : null;
-    if (!el || !obs) return;
-    obs.observe(el);
-    return () => {
-      obs.unobserve(el);
-      el.removeAttribute('data-avatar-offscreen');
-    };
-  }, [animated]);
   const radius = Math.max(3, Math.round(size * 0.22));
   const a11y = alt ? { role: 'img', 'aria-label': alt } : { 'aria-hidden': true as const };
   const box = { width: size, height: size, borderRadius: radius };
+
   if (picture !== null) {
     return (
       <span {...a11y} data-bot-avatar="image" className={`inline-block shrink-0 overflow-hidden ${className ?? ''}`} style={box}>
@@ -190,27 +121,42 @@ export default function BotAvatar({ bot, size, className, alt, placeholder = fal
       </span>
     );
   }
-  if (placeholder) {
-    return (
-      <span {...a11y} data-bot-avatar="placeholder" className={`inline-flex shrink-0 ${className ?? ''}`} style={{ width: size, height: size }}>
-        <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true"><PlaceholderMochi /></svg>
-      </span>
-    );
-  }
-  // No picture: the bot's own character, moving.
-  const character = botCharacter(bot.id);
-  const { Art } = character;
+
   return (
     <span
-      ref={ref}
       {...a11y}
-      data-bot-avatar="face"
-      data-avatar-character={character.name}
-      data-avatar-small={size <= SMALL_AVATAR_PX ? '' : undefined}
-      className={`wmux-mochi inline-flex shrink-0${working ? ' is-working' : ''} ${className ?? ''}`}
-      style={{ width: size, height: size }}
+      data-bot-avatar={placeholder ? 'placeholder' : 'initials'}
+      data-color-slot={placeholder ? undefined : hueIndex(bot.id)}
+      data-working={!placeholder && working ? 'true' : undefined}
+      className={`relative inline-flex shrink-0 items-center justify-center overflow-hidden font-semibold select-none ${className ?? ''}`}
+      style={{
+        ...box,
+        backgroundColor: placeholder ? 'var(--bg-base)' : botIdentityColor(bot.id),
+        color: placeholder ? 'var(--text-muted)' : 'var(--bg-base)',
+        border: placeholder ? '1px solid var(--text-muted)' : undefined,
+        fontSize: placeholder ? Math.max(12, Math.round(size * 0.58)) : Math.max(9, Math.round(size * 0.42)),
+        fontWeight: 700,
+        lineHeight: 1,
+        letterSpacing: '-0.04em',
+      }}
     >
-      <svg width={size} height={size} viewBox="0 0 24 24" overflow="visible" aria-hidden="true"><Art gid={gid} /></svg>
+      {placeholder ? '+' : botInitials(bot.name, bot.role)}
+      {working && !placeholder && (
+        <span
+          aria-hidden="true"
+          data-avatar-working-dot=""
+          style={{
+            position: 'absolute',
+            right: 0,
+            bottom: 0,
+            width: Math.max(6, Math.round(size * 0.24)),
+            height: Math.max(6, Math.round(size * 0.24)),
+            borderRadius: '50%',
+            backgroundColor: 'var(--text-main)',
+            border: '1.5px solid var(--bg-base)',
+          }}
+        />
+      )}
     </span>
   );
 }

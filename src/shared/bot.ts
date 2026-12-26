@@ -299,11 +299,11 @@ export interface BotProfile {
    *  square PNG at most BOT_AVATAR_PX wide, written only by main. Absent =
    *  the UI draws the name's initials. */
   avatar?: string;
-  /** Its identity colour slot, 0..BOT_IDENTITY_SLOTS-1 (its character):
-   *  given by main at create, the first slot free among its workspace's
-   *  bots in IDENTITY_SPREAD order, and kept for its life, so a relaunch or
-   *  another bot's removal never moves it. Absent only on a profile written
-   *  before slots were stored (the store fills it on load). */
+  /** Its identity colour slot, 0..BOT_IDENTITY_SLOTS-1, given by main at
+   *  create: the first slot free among its workspace's bots in IDENTITY_SPREAD
+   *  order. It is kept for its life, so a relaunch or another bot's removal
+   *  never moves it. Absent only on a profile written before slots were stored
+   *  (the store fills it on load). */
   hue?: number;
   enabled: boolean;
   /** Made by the first run (main/firstRun/firstBot.ts). At most one live bot
@@ -349,13 +349,13 @@ export interface BotProfile {
 
 export const BOT_ID_RE = /^bot-[0-9a-f]{8}$/;
 
-/** How many identity colour slots a bot's face takes from (the renderer's
- *  BOT_IDENTITY_HUES). */
+/** How many identity colour slots a bot's initials tile takes from (the
+ *  renderer's BOT_IDENTITY_HUES). */
 export const BOT_IDENTITY_SLOTS = 8;
 
 /** The order a room's bots take the identity colours in: each next colour
- *  far from those before it (teal, violet, magenta, blue, slate, …), never
- *  the palette's neighbour, so a room's first five bots read apart. */
+ *  is separated from those before it, so a room's first five bots read apart
+ *  without using the palette's neighbours. */
 export const IDENTITY_SPREAD = [5, 2, 4, 0, 7, 3, 6, 1] as const;
 
 export type IdentityBot = Pick<BotProfile, 'id' | 'createdAt' | 'workspaceId'>;

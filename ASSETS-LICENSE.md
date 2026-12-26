@@ -21,3 +21,8 @@ permission. A fork must remove or replace them.
 
 Assets contributed by others under their own licence are listed in
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and keep that licence.
+
+## Fork status
+
+This fork does not include the Mochi artwork or motion listed above. Its bot
+avatars use independently implemented initials-based tiles instead.

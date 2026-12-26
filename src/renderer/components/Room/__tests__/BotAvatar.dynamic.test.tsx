@@ -1,20 +1,16 @@
 // @vitest-environment jsdom
 //
 // Bots look like members: BotAvatar draws the owner's picture or the bot's
-// Mochi character — the one of its identity colour slot, moving (idle, or
-// hopping while it works); Settings › Factory's Add bot takes
+// initials in its stable identity colour; Settings › Factory's Add bot takes
 // a name and a picture (a preview from main), the profile editor changes or
 // removes the picture on Save, and the bot list and chips show the avatar.
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { createElement, act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { useStore } from '../../../stores';
 import { BOT_NAME_MAX, DEFAULT_BOT_BUDGETS, type BotProfile } from '../../../../shared/bot';
 import type { FactoryBotAvatarPickResult, FactoryBotCreateRequest } from '../../../../shared/botCreate';
-import BotAvatar, { BOT_IDENTITY_HUES, botCharacter, botIdentityColor, botInitials, IDENTITY_SPREAD, identityHueIndexes, noteBotIdentities } from '../BotAvatar';
-import { MOCHI_CHARACTERS } from '../mochiCharacters';
+import BotAvatar, { BOT_IDENTITY_HUES, botHueIndex, botIdentityColor, botInitials, IDENTITY_SPREAD, identityHueIndexes, noteBotIdentities } from '../BotAvatar';
 import { BotChips } from '../BotChips';
 import { RoomCard } from '../RoomCard';
 import type { RoomCard as RoomCardData } from '../../../../shared/room';
@@ -97,14 +93,15 @@ function hueOf(hex: string): { h: number; s: number } {
 }
 
 describe('bot identity', () => {
-  it('a bot keeps its colour and character; bots differ; no identity colour is a state colour', () => {
+  it('a bot keeps its identity colour; bots differ; no identity colour is a state colour', () => {
     const ids = Array.from({ length: 40 }, (_, i) => `bot-${i.toString(16).padStart(8, '0')}`);
     for (const id of ids) {
+      const slot = botHueIndex(id);
+      expect(botHueIndex(id)).toBe(slot);
       expect(botIdentityColor(id)).toBe(botIdentityColor(id));
-      expect(botCharacter(id)).toBe(botCharacter(id));
     }
+    expect(new Set(ids.map((id) => botHueIndex(id))).size).toBeGreaterThan(4);
     expect(new Set(ids.map(botIdentityColor)).size).toBeGreaterThan(4);
-    expect(new Set(ids.map((id) => botCharacter(id).name)).size).toBeGreaterThan(4);
     // Red, orange, yellow and green (0–170°) mean error, needs you,
     // caution and done: every saturated identity hue sits outside them.
     for (const hex of BOT_IDENTITY_HUES) {
@@ -115,7 +112,7 @@ describe('bot identity', () => {
     expect(botIdentityColor(ids[0])).toContain('var(--text-main)');
   });
 
-  it('a room\'s bots take colours in the spread order: five team bots read apart, never palette neighbours', () => {
+  it('a room takes identity colours in the spread order: five team bots read apart', () => {
     const team = ['lead', 'research', 'dev', 'issues', 'review'].map((n, i) => ({ id: `bot-team-${n}`, createdAt: i, workspaceId: 'ws-team' }));
     const at = identityHueIndexes(team);
     const picked = team.map((b) => at.get(b.id)!);
@@ -130,43 +127,35 @@ describe('bot identity', () => {
   it('colours are per room, a bot keeps its own while it exists, and a removed bot frees its colour', () => {
     const roomA = Array.from({ length: 8 }, (_, i) => ({ id: `bot-room-a-${i}`, createdAt: i, workspaceId: 'ws-a' }));
     const roomB = [{ id: 'bot-room-b-0', createdAt: 0, workspaceId: 'ws-b' }];
-    // Eight bots of a room, eight colours; another room starts over.
     expect(new Set(identityHueIndexes(roomA).values()).size).toBe(8);
     noteBotIdentities([...roomA, ...roomB], true);
     expect(botIdentityColor(roomB[0].id)).toBe(botIdentityColor(roomA[0].id));
     const before = roomA.map((b) => botIdentityColor(b.id));
-    // A bot added to room A after one left takes the freed colour; the others keep theirs.
     const added = { id: 'bot-room-a-new', createdAt: 99, workspaceId: 'ws-a' };
     noteBotIdentities([...roomA.slice(1), added, ...roomB], true);
     expect(roomA.slice(1).map((b) => botIdentityColor(b.id))).toEqual(before.slice(1));
     expect(botIdentityColor(added.id)).toBe(before[0]);
   });
 
-  it('a bot with a stored slot (BotProfile.hue) keeps it, whatever the others and their order; one without falls back to the spread', () => {
+  it('a bot with a stored slot (BotProfile.hue) keeps it; a legacy bot takes the next free slot', () => {
     const kept = [
       { id: 'bot-kept-b', createdAt: 2, workspaceId: 'ws-kept', hue: IDENTITY_SPREAD[1] },
       { id: 'bot-kept-c', createdAt: 3, workspaceId: 'ws-kept', hue: IDENTITY_SPREAD[2] },
     ];
     noteBotIdentities(kept, true);
-    expect(botCharacter('bot-kept-b')).toBe(MOCHI_CHARACTERS[IDENTITY_SPREAD[1]]);
-    expect(botCharacter('bot-kept-c')).toBe(MOCHI_CHARACTERS[IDENTITY_SPREAD[2]]);
+    expect(botHueIndex('bot-kept-b')).toBe(IDENTITY_SPREAD[1]);
+    expect(botHueIndex('bot-kept-c')).toBe(IDENTITY_SPREAD[2]);
     const legacy = { id: 'bot-kept-old', createdAt: 9, workspaceId: 'ws-kept' };
     noteBotIdentities([...kept, legacy], true);
-    expect(botCharacter(legacy.id)).toBe(MOCHI_CHARACTERS[IDENTITY_SPREAD[0]]);
+    expect(botHueIndex(legacy.id)).toBe(IDENTITY_SPREAD[0]);
   });
 
-  it('a bot\'s character is the one of its colour slot: each character wears its own designed colour', () => {
-    expect(MOCHI_CHARACTERS.map((c) => c.body)).toEqual([...BOT_IDENTITY_HUES]);
-    expect(new Set(MOCHI_CHARACTERS.map((c) => c.name)).size).toBe(BOT_IDENTITY_HUES.length);
-    // A room's bots never share a character while there are eight or fewer.
-    const room = Array.from({ length: 8 }, (_, i) => ({ id: `bot-char-${i}`, createdAt: i, workspaceId: 'ws-char' }));
-    noteBotIdentities(room);
-    const at = identityHueIndexes(room);
-    for (const b of room) {
-      expect(botCharacter(b.id)).toBe(MOCHI_CHARACTERS[at.get(b.id)!]);
-      expect(botIdentityColor(b.id)).toContain(botCharacter(b.id).body);
-    }
-    expect(new Set(room.map((b) => botCharacter(b.id).name)).size).toBe(8);
+  it('a room of eight bots receives eight distinct identity colours', () => {
+    const room = Array.from({ length: 8 }, (_, i) => ({ id: `bot-colour-${i}`, createdAt: i, workspaceId: 'ws-colour' }));
+    noteBotIdentities(room, true);
+    const slots = room.map((b) => botHueIndex(b.id));
+    expect(new Set(slots).size).toBe(8);
+    expect(new Set(room.map((b) => botIdentityColor(b.id))).size).toBe(8);
   });
 });
 
@@ -180,101 +169,49 @@ describe('BotAvatar', () => {
     expect(el.getAttribute('aria-hidden')).toBe('true');
   });
 
-  it('without a picture draws the bot\'s character, and names itself when asked', async () => {
+  it('without a picture draws the bot initials, and names itself when asked', async () => {
     await render(createElement(BotAvatar, { bot: { id: 'bot-00000002', name: ' ', role: 'verifier' }, size: 16, t: roleT, alt: 'Verifier' }));
     const el = container.querySelector<HTMLElement>('[data-bot-avatar]')!;
-    expect(el.dataset.botAvatar).toBe('face');
-    expect(el.dataset.avatarCharacter).toBe(botCharacter('bot-00000002').name);
-    expect(el.querySelector(`stop[stop-color="${botCharacter('bot-00000002').body}"]`)).not.toBeNull();
+    expect(el.dataset.botAvatar).toBe('initials');
+    expect(el.textContent).toBe('V');
+    expect(el.dataset.colorSlot).toBe(String(botHueIndex('bot-00000002')));
     expect(el.getAttribute('role')).toBe('img');
     expect(el.getAttribute('aria-label')).toBe('Verifier');
   });
 
-  it('two of the same character on a page never share a gradient id, and each resolves inside its own svg', async () => {
-    const bot = { id: 'bot-00000004', name: 'Ada', role: 'lead' as const };
-    await render(createElement('div', null, createElement(BotAvatar, { bot, size: 32 }), createElement(BotAvatar, { bot, size: 32 })));
-    const svgs = [...container.querySelectorAll('svg')];
-    expect(svgs).toHaveLength(2);
-    const ids = [...container.querySelectorAll('[id]')].map((n) => n.id);
-    expect(ids.length).toBeGreaterThanOrEqual(2);
-    expect(new Set(ids).size).toBe(ids.length);
-    for (const svg of svgs) {
-      const refs = [...svg.querySelectorAll('[fill]')].map((n) => n.getAttribute('fill')!).filter((f) => f.startsWith('url(#')).map((f) => f.slice(5, -1));
-      expect(refs.length).toBeGreaterThan(0);
-      for (const ref of refs) expect(svg.querySelector(`[id="${ref}"]`)).not.toBeNull();
-    }
+  it('uses initials tiles and does not render bundled SVG artwork', async () => {
+    await render(createElement('div', null,
+      createElement(BotAvatar, { bot: { id: 'bot-00000004', name: 'Ada', role: 'lead' }, size: 32 }),
+      createElement(BotAvatar, { bot: { id: 'bot-00000005', name: 'Bob', role: 'lead' }, size: 32 })));
+    const tiles = [...container.querySelectorAll<HTMLElement>('[data-bot-avatar="initials"]')];
+    expect(tiles).toHaveLength(2);
+    expect(tiles.map((tile) => tile.textContent)).toEqual(['A', 'B']);
+    expect(container.querySelector('svg')).toBeNull();
   });
 
-  it('working hops: the prop toggles the class; small avatars are marked to only blink', async () => {
-    const bot = { id: 'bot-00000005', name: 'Ada', role: 'lead' as const };
+  it('the working prop adds a small activity marker', async () => {
+    const bot = { id: 'bot-00000006', name: 'Ada', role: 'lead' as const };
     await render(createElement(BotAvatar, { bot, size: 32 }));
     const el = () => container.querySelector<HTMLElement>('[data-bot-avatar]')!;
-    expect(el().classList.contains('wmux-mochi')).toBe(true);
-    expect(el().classList.contains('is-working')).toBe(false);
-    expect(el().hasAttribute('data-avatar-small')).toBe(false);
+    expect(el().hasAttribute('data-working')).toBe(false);
+    expect(el().querySelector('[data-avatar-working-dot]')).toBeNull();
     await render(createElement(BotAvatar, { bot, size: 32, working: true }));
-    expect(el().classList.contains('is-working')).toBe(true);
-    await render(createElement(BotAvatar, { bot, size: 20, working: true }));
-    expect(el().hasAttribute('data-avatar-small')).toBe(true);
+    expect(el().getAttribute('data-working')).toBe('true');
+    expect(el().querySelector('[data-avatar-working-dot]')).not.toBeNull();
   });
 
-  it('an offscreen avatar is paused, and only animated ones are watched', async () => {
-    const observed: Element[] = [];
-    let report: ((entries: { target: Element; isIntersecting: boolean }[]) => void) | null = null;
-    vi.resetModules();
-    vi.stubGlobal('IntersectionObserver', class {
-      constructor(cb: typeof report) { report = cb; }
-      observe(el: Element) { observed.push(el); }
-      unobserve(el: Element) { observed.splice(observed.indexOf(el), 1); }
-      disconnect() { observed.length = 0; }
-    });
-    const { default: Fresh } = await import('../BotAvatar');
-    await render(createElement('div', null,
-      createElement(Fresh, { bot: { id: 'bot-00000006', name: 'Ada', role: 'lead' }, size: 32 }),
-      createElement(Fresh, { bot: { id: 'bot-00000007', name: 'Ada', role: 'lead', avatar: PICTURE }, size: 32 }),
-      createElement(Fresh, { bot: { id: 'bot-00000008', name: 'Ada', role: 'lead' }, size: 32, placeholder: true })));
-    expect(observed).toHaveLength(1);
-    const face = container.querySelector('[data-bot-avatar="face"]')!;
-    expect(observed[0]).toBe(face);
-    act(() => report!([{ target: face, isIntersecting: false }]));
-    expect(face.hasAttribute('data-avatar-offscreen')).toBe(true);
-    act(() => report!([{ target: face, isIntersecting: true }]));
-    expect(face.hasAttribute('data-avatar-offscreen')).toBe(false);
-  });
-
-  it('the motion stylesheet stops everything under reduced motion and pauses offscreen avatars', () => {
-    const css = readFileSync(join(__dirname, '..', 'botAvatar.css'), 'utf8');
-    const reduced = css.slice(css.indexOf('@media (prefers-reduced-motion: reduce)'));
-    expect(reduced.length).toBeLessThan(css.length);
-    for (const cls of ['.wmux-mochi-body', '.wmux-mochi-eye', '.wmux-mochi-sig']) expect(reduced).toContain(cls);
-    expect(reduced).toContain('animation: none !important');
-    expect(css).toMatch(/\[data-avatar-offscreen\][^{]*\{\s*animation-play-state: paused/);
-    // A hidden window stops (not pauses) every animated part: Blink keeps a removed
-    // element's animations, and its detached tree, until the next drawn frame.
-    for (const cls of ['.wmux-mochi-body', '.wmux-mochi-eye', '.wmux-mochi-sig']) expect(css).toContain(`:root[data-document-hidden] .wmux-mochi ${cls}`);
-    expect(css).toMatch(/:root\[data-document-hidden\] \.wmux-mochi \.wmux-mochi-sig\s*\{\s*animation: none !important/);
-    // Every character's animated parts carry the shared role classes the rules key on.
-    for (let i = 1; i <= 8; i++) expect(css).toContain(`.wmux-mochi.is-working .wmux-mo${i}-root`);
-    // Every animation the rules name has its keyframes (a missing one leaves a character still).
-    const defined = new Set([...css.matchAll(/@keyframes ([\w-]+)/g)].map((m) => m[1]));
-    const used = [...css.matchAll(/animation:\s*([\w-]+)/g)].map((m) => m[1]).filter((n) => n !== 'none');
-    expect(used.length).toBeGreaterThan(16);
-    expect(used.filter((n) => !defined.has(n))).toEqual([]);
-  });
-
-  it('the add form\'s placeholder is a neutral, still mochi', async () => {
+  it('the add form placeholder is a neutral plus mark', async () => {
     await render(createElement(BotAvatar, { bot: { id: 'bot-00000009', name: 'Ada', role: 'lead' }, size: 32, placeholder: true }));
     const el = container.querySelector<HTMLElement>('[data-bot-avatar]')!;
     expect(el.dataset.botAvatar).toBe('placeholder');
-    expect(el.hasAttribute('data-avatar-character')).toBe(false);
-    expect(el.classList.contains('wmux-mochi')).toBe(false);
-    expect(el.querySelector('[id], [class]')).toBeNull();
-    expect(el.querySelector('g')?.getAttribute('style')).toContain('var(--text-muted)');
+    expect(el.textContent).toBe('+');
+    expect(el.hasAttribute('data-color-slot')).toBe(false);
+    expect(el.querySelector('svg, [id]')).toBeNull();
   });
 
   it('never uses something other than a PNG data URL as an image', async () => {
     await render(createElement(BotAvatar, { bot: { id: 'bot-00000003', name: 'Ada', role: 'lead', avatar: 'https://example.com/a.png' }, size: 16, t: roleT }));
-    expect(container.querySelector('[data-bot-avatar]')?.getAttribute('data-bot-avatar')).toBe('face');
+    expect(container.querySelector('[data-bot-avatar]')?.getAttribute('data-bot-avatar')).toBe('initials');
     expect(container.querySelector('img')).toBeNull();
   });
 });
@@ -298,8 +235,8 @@ describe('Add bot: name and picture', () => {
     const name = container.querySelector<HTMLInputElement>('[data-testid="factory-add-bot-name"]')!;
     expect(name.placeholder).toBe('settings.factory.addBotNamePlaceholder');
     expect(name.maxLength).toBe(BOT_NAME_MAX);
-    // No picture yet: a neutral face — the bot's colour and shape come from
-    // the id main gives it, which the form cannot know.
+    // No picture yet: a neutral plus mark — the form cannot know the bot's
+    // final identity colour before main creates its id.
     expect(container.querySelector('[data-testid="factory-picture-preview"] [data-bot-avatar]')?.getAttribute('data-bot-avatar')).toBe('placeholder');
     await act(async () => typeInto(name, '  Ada Lovelace '));
     expect(container.querySelector('[data-testid="factory-picture-remove"]')).toBeNull();
@@ -366,7 +303,7 @@ describe('Settings bot list, a bot\'s settings page and chips', () => {
     await render(createElement(FactoryTab, { settingsPort, botPort }));
     const rowEls = [...container.querySelectorAll<HTMLButtonElement>('[data-testid="factory-bot-row"]')];
     expect(rowEls[0].querySelector('[data-bot-avatar]')?.getAttribute('data-bot-avatar')).toBe('image');
-    expect(rowEls[1].querySelector('[data-bot-avatar]')?.getAttribute('data-bot-avatar')).toBe('face');
+    expect(rowEls[1].querySelector('[data-bot-avatar]')?.getAttribute('data-bot-avatar')).toBe('initials');
   });
 
   it('the settings page changes the picture on Save and removes it; a refused profile saves no picture', async () => {
@@ -413,7 +350,7 @@ describe('Settings bot list, a bot\'s settings page and chips', () => {
     const port: FactoryBotPort = { available: true, list: async () => [], subscribe: () => () => undefined, act: async () => ({ ok: true }) };
     await render(createElement(BotChips, { rows: [row('bot-00000001', { name: 'Ada Lovelace' }), row('bot-00000002', { name: 'Moa', avatar: PICTURE })], t, port }));
     const chips = [...container.querySelectorAll('[data-testid="room-bot-chip"]')];
-    expect(chips[0].firstElementChild?.getAttribute('data-bot-avatar')).toBe('face');
+    expect(chips[0].firstElementChild?.getAttribute('data-bot-avatar')).toBe('initials');
     expect(chips[1].querySelector('img')?.getAttribute('src')).toBe(PICTURE);
   });
 });
