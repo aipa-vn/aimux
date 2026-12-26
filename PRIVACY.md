@@ -12,7 +12,7 @@ These three happen without you asking. Each has a setting that turns it off.
 - **To:** `update.electronjs.org` (the Electron project's update service). When it offers a newer version, wmux also downloads that release's manifest and installer from `github.com` (GitHub Releases of `openwong2kim/wmux`).
 - **What is sent:** your wmux version and platform, which are part of the URL, plus what any web request carries (your IP address and a user agent).
 - **When:** 15 seconds after wmux starts, then every 30 minutes.
-- **Off:** Settings › Language and updates › **Auto-update**. "Check for updates" in the same section still works when you press it.
+- **Disabled in this fork by security policy:** automatic checks, manual checks, manifest requests, installer downloads, and in-app installation are all disabled in code. The update UI remains available but reports updates as disabled. Updating requires a separate, deliberate release/install process outside the app.
 
 ### 2. Pull request status
 

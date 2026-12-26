@@ -1,8 +1,8 @@
 name: wmux-server artifact
 
-# wmux-server, the headless Linux runtime "Add PC over SSH" installs: built per
-# arch inside a glibc 2.28 image, then proven on a clean Debian 11 host on the
-# Rust terminal engine. release.yml calls this for every release and rehearsal;
+# wmux-server, the headless Linux runtime "Add PC over SSH" installs: built for
+# Linux x64 inside a glibc 2.28 image, then proven on a clean Debian 11 host on
+# the Rust terminal engine. release.yml calls this for every release and rehearsal;
 # a pull request that changes how the artifact is built, packaged or started
 # runs it too, so a release tag is not the first run of such a change. The
 # daemon's own behaviour on the rust engine is tested on pull requests by
@@ -46,7 +46,7 @@ permissions:
   contents: read
 
 jobs:
-  # node-pty and the terminal core are native, so each arch builds on its own
+  # node-pty and the terminal core are native. Build Linux x64 on its native
   # runner, never cross-built, inside a glibc 2.28 image, so the artifact also
   # runs on Ubuntu 20.04, Debian 11 and RHEL 8.
   server:
@@ -63,8 +63,6 @@ jobs:
         include:
           - arch: x64
             runner: ubuntu-22.04
-          - arch: arm64
-            runner: ubuntu-22.04-arm
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
