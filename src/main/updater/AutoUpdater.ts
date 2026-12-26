@@ -997,7 +997,7 @@ export class AutoUpdater {
   private getNotice(): { instanceDisabled: boolean; verifyFailedVersion: string | null } {
     const failure = this.getVerifyFailure();
     return {
-      instanceDisabled: !AUTO_UPDATER_ENABLED || updatesOffForInstance(),
+      instanceDisabled: updatesOffForInstance(),
       verifyFailedVersion:
         failure && isVersionNewer(failure.version, app.getVersion()) ? normalizeVersion(failure.version) : null,
     };
