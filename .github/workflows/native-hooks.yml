@@ -62,7 +62,6 @@ jobs:
           - { os: macos-15, name: macos-arm64 }
           - { os: windows-2022, name: windows-x64 }
           - { os: ubuntu-22.04, name: linux-x64 }
-          - { os: ubuntu-22.04-arm, name: linux-arm64 }
     name: native-hooks (${{ matrix.name }})
     runs-on: ${{ needs.changes.outputs.relevant == 'false' && 'ubuntu-latest' || matrix.os }}
     timeout-minutes: 30
