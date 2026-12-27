@@ -25,7 +25,9 @@ function setup(backend: 'builtin' | 'external' | 'chrome' = 'chrome') {
     ownerOfSurface: vi.fn(() => ({ workspaceId: 'ws-1', profile: 'default', client: { pageSession, closeSurface } })),
   };
   const validateNavigation = vi.fn(async (url: string) => ({
-    valid: url.startsWith('http://localhost') || url.startsWith('https://'),
+    valid:
+      url.startsWith('http://localhost') ||
+      (url.startsWith('https://') && !url.startsWith('https://blocked.test/')),
     reason: 'Navigation refused',
   }));
   registerChromeBrowserIpc({ handle: (ch: string, fn: never) => handlers.set(ch, fn) } as never, {
