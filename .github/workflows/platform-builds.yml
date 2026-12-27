@@ -5,8 +5,9 @@ name: x64 platform package builds
 # (forge.config.ts, postPackage), and the first-run scenario passes in the
 # packaged app (scripts/e2e-first-run.mjs).
 #
-# These are unsigned verification packages retained as workflow artifacts for
-# a week. They are not releases and nothing here publishes. Windows/Linux x64
+# These unsigned verification packages are uploaded after successful PR,
+# manual and scheduled builds, and retained for a week. They are not releases
+# and nothing here publishes. Windows/Linux x64
 # are also built by release.yml; this workflow independently verifies packaging
 # and first-run on native x64 hosted runners. Intel macOS is a separate preview.
 #
@@ -20,6 +21,9 @@ on:
     types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - .github/workflows/platform-builds.yml
+      - .github/workflows/ci.yml
+      - .github/workflows/perf.yml
+      - src/renderer/components/Bots/__tests__/BotsPage.dynamic.test.tsx
       - forge.config.ts
       - scripts/build-native-hooks.mjs
       - scripts/build-native-terminal.mjs
@@ -72,6 +76,17 @@ jobs:
           node-version: 22
           cache: npm
 
+      # Reuse a completed package only when every source file is identical.
+      # No restore-keys: binaries from another source revision are never used.
+      # Architecture and first-run checks still run after a cache hit.
+      - name: Restore exact Windows x64 package output
+        if: matrix.platform == 'win32-x64'
+        id: win32-package-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: out
+          key: wmux-package-win32-x64-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('**') }}
+
       - name: Use npm 11
         run: npm install -g npm@11
 
@@ -92,20 +107,45 @@ jobs:
         run: npm ci
 
       - name: Build the terminal core
+        if: steps.win32-package-cache.outputs.cache-hit != 'true'
         uses: ./.github/actions/terminal-core
 
       - name: Build the native hook bridge
+        if: steps.win32-package-cache.outputs.cache-hit != 'true'
         run: node scripts/build-native-hooks.mjs
 
+      # Cache the pinned SDK outside the checkout so identical builds do not
+      # download the same ~300 MB SDK archive again.
+      - name: Restore the pinned .NET SDK
+        if: runner.os == 'Windows' && steps.win32-package-cache.outputs.cache-hit != 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/dotnet-sdk
+          key: dotnet-sdk-Windows-${{ runner.arch }}-${{ hashFiles('global.json') }}
+
+      # NuGet packages are immutable; restore-keys can safely reuse downloads
+      # when a project reference changes, then dotnet restore resolves versions.
+      - name: Restore NuGet package cache
+        if: runner.os == 'Windows' && steps.win32-package-cache.outputs.cache-hit != 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.nuget/packages
+          key: nuget-Windows-${{ runner.arch }}-${{ hashFiles('global.json', 'native/computer-use-windows/**/*.csproj', 'native/computer-use-windows/**/*.props', 'native/computer-use-windows/**/*.targets') }}
+          restore-keys: nuget-Windows-${{ runner.arch }}-
+
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
-        if: runner.os == 'Windows'
+        if: runner.os == 'Windows' && steps.win32-package-cache.outputs.cache-hit != 'true'
+        env:
+          DOTNET_INSTALL_DIR: ${{ runner.temp }}/dotnet-sdk
         with:
           global-json-file: global.json
+          check-latest: false
+          skip-lts-prepass: true
 
       # Unsigned, so a packaged wmux does not start it (computer use is off
       # there until these builds are signed). Built to show that it builds.
       - name: Build the computer-use helper
-        if: runner.os == 'Windows'
+        if: runner.os == 'Windows' && steps.win32-package-cache.outputs.cache-hit != 'true'
         run: npm run build:computer-use-windows
 
       - name: Build the computer-use helper
@@ -115,6 +155,7 @@ jobs:
           native/computer-use-macos/check-signature.sh "dist/computer-use-macos/wmux Computer Use.app"
 
       - name: Build & Make
+        if: matrix.platform != 'win32-x64' || steps.win32-package-cache.outputs.cache-hit != 'true'
         env:
           NODE_OPTIONS: --max-old-space-size=4096
         run: npm run make
@@ -144,7 +185,6 @@ jobs:
           if-no-files-found: ignore
 
       - name: Upload the unsigned build
-        if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: wmux-unsigned-${{ matrix.platform }}

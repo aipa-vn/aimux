@@ -85,6 +85,8 @@ jobs:
       # scripts/__tests__/typecheckSlices.test.mjs ties this list to those
       # build steps.
       - name: Type check
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
         run: node scripts/typecheck.mjs --skip mcp
 
       - name: Build and probe MCP protocol
