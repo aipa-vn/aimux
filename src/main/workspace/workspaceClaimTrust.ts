@@ -67,7 +67,7 @@ import { getWorkspaceMirror } from './WorkspaceMirror';
  * token -> the workspace the claim binds its holder to, the pane it was minted
  * for (pane claims only), and when it was issued.
  */
-const live = new Map<string, { workspaceId: string; ptyId?: string; mintedAt: number; browserOnly?: true }>();
+const live = new Map<string, { workspaceId: string; ptyId?: string; mintedAt: number; browserOnly?: true; browserSurfaceId?: string; expiresAt?: number }>();
 
 /**
  * Grace window before `reconcileWorkspaceClaims` may retire a young token.
@@ -88,6 +88,8 @@ const RECONCILE_GRACE_MS = 60_000;
  * without bound. Oldest first — a claim's usefulness ends with its workspace.
  */
 const MAX_LIVE_CLAIMS = 512;
+/** Operator-issued Browser Bridge grants automatically expire after one hour. */
+export const BROWSER_SURFACE_CLAIM_TTL_MS = 60 * 60_000;
 
 /** Injectable for deterministic tests. */
 let now: () => number = Date.now;
@@ -162,6 +164,8 @@ export type WorkspaceClaimLookup =
     ptyId?: string;
     /** A scheduled run's claim: its holder may make browser calls only (RpcRouter). */
     browserOnly?: true;
+    /** Operator-approved Browser Bridge claim, confined to one existing browser surface. */
+    browserSurfaceId?: string;
   }
   /** A token was presented but is unknown, revoked, or its workspace is gone. */
   | { kind: 'stale' };
@@ -172,6 +176,45 @@ export type WorkspaceClaimLookup =
  * that proves nothing, and handing one out invites a consumer to treat its
  * presence as meaningful.
  */
+export function mintBrowserSurfaceClaimToken(workspaceId: unknown, surfaceId: unknown): string | null {
+  if (typeof workspaceId !== 'string' || typeof surfaceId !== 'string') return null;
+  const workspace = workspaceId.trim();
+  const surface = surfaceId.trim();
+  if (!workspace || !surface) return null;
+
+  // A tab has one live share at a time. Re-issuing invalidates older copies.
+  for (const [existing, entry] of live) {
+    if (entry.browserSurfaceId === surface) dropClaim(existing);
+  }
+  const issuedAt = now();
+  const token = `${randomUUID()}${randomUUID()}`;
+  live.set(token, {
+    workspaceId: workspace,
+    browserOnly: true,
+    browserSurfaceId: surface,
+    mintedAt: issuedAt,
+    expiresAt: issuedAt + BROWSER_SURFACE_CLAIM_TTL_MS,
+  });
+  if (live.size > MAX_LIVE_CLAIMS) {
+    const oldest = live.keys().next();
+    if (!oldest.done) dropClaim(oldest.value);
+  }
+  return token;
+}
+
+/** Revoke every Browser Bridge token for a surface. */
+export function revokeBrowserSurfaceClaimTokensFor(surfaceId: unknown): number {
+  if (typeof surfaceId !== 'string' || !surfaceId.trim()) return 0;
+  let revoked = 0;
+  for (const [token, entry] of live) {
+    if (entry.browserSurfaceId === surfaceId.trim()) {
+      dropClaim(token);
+      revoked++;
+    }
+  }
+  return revoked;
+}
+
 export function mintWorkspaceClaimToken(workspaceId: unknown): string | null {
   if (typeof workspaceId !== 'string') return null;
   const trimmed = workspaceId.trim();
@@ -359,7 +402,7 @@ export function lookupWorkspaceClaim(token: unknown): WorkspaceClaimLookup {
   if (typeof token !== 'string' || token.length === 0) return { kind: 'stale' };
   const entry = live.get(token);
   if (entry === undefined) return { kind: 'stale' };
-  if (!paneClaimStillHolds(entry)) {
+  if ((entry.expiresAt !== undefined && entry.expiresAt <= now()) || !paneClaimStillHolds(entry)) {
     dropClaim(token);
     return { kind: 'stale' };
   }
@@ -368,6 +411,7 @@ export function lookupWorkspaceClaim(token: unknown): WorkspaceClaimLookup {
     workspaceId: entry.workspaceId,
     ...(entry.ptyId !== undefined && { ptyId: entry.ptyId }),
     ...(entry.browserOnly && { browserOnly: true as const }),
+    ...(entry.browserSurfaceId && { browserSurfaceId: entry.browserSurfaceId }),
   };
 }
 
