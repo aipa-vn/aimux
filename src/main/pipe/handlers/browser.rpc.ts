@@ -4972,7 +4972,6 @@ export function registerBrowserRpc(
     const discloseAttachInfo = !bridgeSurfaceId && !ctx?.browserWorker && canDiscloseBrowserAttachInfo(ctx);
 
     const grant = ctx?.browserWorker;
-    const bridgeSurfaceId = ctx?.workspaceClaim?.kind === 'bound' ? ctx.workspaceClaim.browserSurfaceId : undefined;
     const listRelevantTargets = () => {
       const targets = webviewCdpManager.listTargets()
         // A bot's tab is offered to that bot's worker only.
