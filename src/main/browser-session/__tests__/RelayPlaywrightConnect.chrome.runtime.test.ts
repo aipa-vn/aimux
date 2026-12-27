@@ -41,7 +41,6 @@ afterAll(async () => {
 });
 
 async function pipedLauncher(): Promise<ChromeLauncher> {
-  vi.stubEnv('WMUX_CHROME_TRANSPORT', 'pipe');
   vi.stubEnv('WMUX_CHROME_PATH', CHROME as string);
   const profile = tempChromeProfile('wmux-relay-pw-');
   const launcher = new ChromeLauncher(profile.dir, {
@@ -72,9 +71,27 @@ describe.skipIf(!CHROME)('stock playwright-core on a relay endpoint (real Chrome
       const browser = await chromium.connectOverCDP(grant.endpoint, { headers: { ...grant.headers } });
       try {
         const page = await browser.contexts()[0].newPage();
-        await page.setContent('<title>relay</title><p id="x">ok</p>');
-        expect(await page.title()).toBe('relay');
-        expect(await page.textContent('#x')).toBe('ok');
+        await page.setContent(`
+          <title>relay walking skeleton</title>
+          <label for="name">Name</label>
+          <input id="name" />
+          <button type="button" id="submit">Submit</button>
+          <output id="result">idle</output>
+          <script>
+            document.querySelector('#submit').addEventListener('click', () => {
+              document.querySelector('#result').textContent = document.querySelector('#name').value;
+            });
+          </script>
+        `);
+        // Accessible-role lookup exercises the same semantic surface agents use.
+        const name = page.getByRole('textbox', { name: 'Name' });
+        await name.fill('AIMUX Chrome');
+        await page.getByRole('button', { name: 'Submit' }).click();
+
+        // DOM snapshot and post-action state verification.
+        expect(await page.title()).toBe('relay walking skeleton');
+        expect(await page.locator('body').innerText()).toContain('Submit');
+        expect(await page.locator('#result').textContent()).toBe('AIMUX Chrome');
       } finally {
         await browser.close();
       }
