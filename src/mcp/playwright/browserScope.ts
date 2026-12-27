@@ -1,5 +1,5 @@
 import type { RpcMethod } from '../../shared/rpc';
-import { sendRpc } from '../wmux-client';
+import { getBrowserBridgeContext, sendRpc } from '../wmux-client';
 import { isAgentWindowScopeError } from '../../shared/liveWriteScope';
 import { browserCallRefusal } from './paneProfileRefusal';
 import type { BrowserPolicyAuthorization } from '../../shared/browserPolicy';
@@ -159,6 +159,16 @@ export async function requireBrowserTargetScope(
     throw new WorkspaceScopeUnresolvedError(
       'browser tool workspace identity resolved to an empty id.',
     );
+  }
+  const bridge = getBrowserBridgeContext();
+  if (bridge) {
+    if (workspaceId !== bridge.workspaceId) {
+      throw new WorkspaceScopeUnresolvedError('the Browser Bridge workspace binding changed; reconnect the shared tab.');
+    }
+    if (surfaceId && surfaceId !== bridge.surfaceId) {
+      throw new WorkspaceScopeUnresolvedError('Browser Bridge is restricted to the tab the user shared.');
+    }
+    return Object.freeze({ workspaceId: bridge.workspaceId, surfaceId: bridge.surfaceId });
   }
   if (surfaceId) return Object.freeze({ workspaceId, surfaceId });
   let resolved: Awaited<ReturnType<typeof resolveDefaultSurface>> | null = null;
