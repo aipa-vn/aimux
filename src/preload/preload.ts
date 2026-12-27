@@ -1445,6 +1445,11 @@ const electronAPI = {
         url?: string;
         error?: string;
       }> => ipcRenderer.invoke('browser:chrome:navigate', { surfaceId, url, workspaceId }),
+      closeTab: (surfaceId: string, workspaceId: string): Promise<{
+        ok: boolean;
+        closed?: boolean;
+        error?: string;
+      }> => ipcRenderer.invoke('browser:chrome:close', { surfaceId, workspaceId }),
       status: (workspaceId?: string): Promise<{
         ok: boolean;
         profile?: string;
