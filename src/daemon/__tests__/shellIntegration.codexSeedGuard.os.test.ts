@@ -14,7 +14,7 @@ import { spawnSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { BASH_INIT, ZSH_RC } from '../shell-integration';
+import { BASH_INIT, PWSH_INIT, ZSH_RC } from '../shell-integration';
 import { WSL_CODEX_SHIM } from '../../shared/wslIntegration';
 
 const BASH = ['/bin/bash', '/usr/bin/bash'].find((b) => fs.existsSync(b));
@@ -285,3 +285,20 @@ for (const [shell, bin] of shells) {
     });
   });
 }
+
+
+describe('PowerShell Codex pane relay guard', () => {
+  it('routes interactive Codex through wmux codex and preserves explicit native modes', () => {
+    expect(PWSH_INIT).toContain('function global:codex');
+    expect(PWSH_INIT).toContain('$global:__wmux_codex_launcher codex @args');
+    expect(PWSH_INIT).toContain("@('exec','e','review')");
+    expect(PWSH_INIT).toContain("'--remote','--no-daemon'");
+    expect(PWSH_INIT).toContain('WMUX_CODEX_WRAP');
+  });
+
+  it('installs the guard only for a pane with a verified wmux identity', () => {
+    expect(PWSH_INIT).toContain('$env:WMUX_PTY_ID -and $env:WMUX_WORKSPACE_ID');
+    expect(PWSH_INIT).toContain('Get-Command wmux -CommandType Application,ExternalScript');
+    expect(PWSH_INIT).toContain('Get-Command codex -CommandType Application,ExternalScript');
+  });
+});
