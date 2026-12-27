@@ -65,6 +65,9 @@ import { windowsPowerShellPolicyArgs } from '../shared/pwshExecutionPolicy';
 // 'cd X; claude' the pane's tracked cwd stayed at the folder of the last
 // prompt for as long as the program ran, and a daemon restart in that window
 // recovered the pane there. See $global:__wmux_lookup in PWSH_INIT.
+// v15: PowerShell wraps interactive Codex through wmux codex, so Windows
+// shared app-server threads get the same pane relay owner record as explicit
+// launcher invocations. See PWSH_CODEX_RELAY_GUARD.
 // v14: the pwsh integration's D always carries an integer exit code, and its
 // Enter handler writes C only for a line PSReadLine accepts (#2771). A
 // `$LASTEXITCODE` set to $null or a non-number wrote `D;` or `D;True`, and
