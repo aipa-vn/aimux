@@ -13,9 +13,9 @@ runs:
       shell: bash
       run: rustup toolchain install stable --profile minimal
 
-    # Cargo's downloads and the crate's target dir. The key moves with the
-    # lockfile and the manifests; restore-keys reuse an older target dir, which
-    # cargo rebuilds incrementally.
+    # Cargo downloads plus both native crates' target dirs. The key moves with
+    # both crates' manifests/lockfiles; restore-keys reuse old build products,
+    # which Cargo validates and rebuilds incrementally when inputs have changed.
     - name: Restore the cargo cache
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
@@ -24,7 +24,8 @@ runs:
           ~/.cargo/registry/cache
           ~/.cargo/git/db
           core/wmux-term/target
-        key: terminal-core-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('core/wmux-term/Cargo.lock', 'core/wmux-term/Cargo.toml', 'core/wmux-term/vendor/**/Cargo.toml') }}
+          core/wmux-native/target
+        key: terminal-core-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('core/wmux-term/Cargo.lock', 'core/wmux-term/Cargo.toml', 'core/wmux-term/vendor/**/Cargo.toml', 'core/wmux-native/Cargo.lock', 'core/wmux-native/Cargo.toml', 'core/wmux-native/.cargo/**') }}
         restore-keys: terminal-core-${{ runner.os }}-${{ runner.arch }}-
 
     - name: Build and stage the terminal core
