@@ -72,9 +72,12 @@ const MANIFEST_URL = `https://github.com/${REPO}/releases/latest/download/${MANI
 // 업데이트 자동 확인 간격 (30분)
 const CHECK_INTERVAL_MS = 30 * 60 * 1000;
 
-// Security policy: this build must not contact update.electronjs.org or GitHub Releases.
-// Keep the updater UI handlers registered, but disable checks, downloads and installs.
-const AUTO_UPDATER_ENABLED = false;
+// Security policy: shipped app builds must not contact update.electronjs.org or
+// GitHub Releases. Only the isolated Vitest harness may opt into the updater
+// implementation so its transport, verification and install-safety tests keep
+// exercising the real code. A normal desktop/dev process remains disabled.
+const AUTO_UPDATER_ENABLED =
+  process.env.NODE_ENV === 'test' && process.env.WMUX_UPDATER_TESTING === '1';
 
 // The feed reply and the manifest are a few hundred bytes each. One that has
 // not arrived complete within this is stuck, not slow.
