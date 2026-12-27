@@ -378,7 +378,7 @@ export interface RpcContext {
    * Deliberately NOT flattened to `string | undefined`: that collapses `stale`
    * into `unclaimed` and makes the demotion the easy thing to write.
    */
-  workspaceClaim?: { kind: 'bound'; workspaceId: string; ptyId?: string; browserOnly?: true } | { kind: 'stale' };
+  workspaceClaim?: { kind: 'bound'; workspaceId: string; ptyId?: string; browserOnly?: true; browserSurfaceId?: string } | { kind: 'stale' };
   /**
    * The envelope's `callerPtyId`, copied verbatim by RpcRouter (trimmed, empty
    * dropped). Advisory — see `RpcRequest.callerPtyId`.
@@ -560,6 +560,7 @@ export type RpcMethod =
   | 'deck.resolveCommanderWorkspace'
   | 'deck.state.prune'
   | 'browser.tabs'
+  | 'browser.bridge'
   | 'browser.open'
   | 'browser.surface.adopt'
   | 'browser.navigate'
