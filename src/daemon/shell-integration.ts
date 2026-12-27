@@ -65,13 +65,16 @@ import { windowsPowerShellPolicyArgs } from '../shared/pwshExecutionPolicy';
 // 'cd X; claude' the pane's tracked cwd stayed at the folder of the last
 // prompt for as long as the program ran, and a daemon restart in that window
 // recovered the pane there. See $global:__wmux_lookup in PWSH_INIT.
+// v15: PowerShell wraps interactive Codex through wmux codex, so Windows
+// shared app-server threads get the same pane relay owner record as explicit
+// launcher invocations. See PWSH_CODEX_RELAY_GUARD.
 // v14: the pwsh integration's D always carries an integer exit code, and its
 // Enter handler writes C only for a line PSReadLine accepts (#2771). A
 // `$LASTEXITCODE` set to $null or a non-number wrote `D;` or `D;True`, and
 // Enter on an incomplete line (a continuation prompt) wrote a C for a command
 // that had not started. Both read as a program's marks to the daemon's
 // shell-mark ingress (shared/terminal/shellMarkIngress.ts).
-const INTEGRATION_VERSION = 14;
+const INTEGRATION_VERSION = 15;
 
 // -----------------------------------------------------------------------
 // Codex shared-server seed guard (v12) — shared by the bash and zsh scripts.
@@ -276,6 +279,95 @@ fi`;
 const VERSION_FILE = '.version';
 
 // -----------------------------------------------------------------------
+// PowerShell Codex relay guard (v15).
+//
+// In a native Windows wmux pane, interactive Codex must use wmux codex.
+// That launcher gives each TUI a pane-specific relay and lets the daemon
+// record thread → PTY ownership. Plain codex joins the shared app-server
+// without recording that mapping, so Browser MCP correctly refuses to guess
+// which pane owns the call.
+// -----------------------------------------------------------------------
+export const PWSH_CODEX_RELAY_GUARD = `# Codex shared-server pane attribution (v15).
+# Use the pane-specific wmux relay for interactive TUI sessions. Preserve
+# exec/e/review and explicit remote/no-daemon invocations as native Codex.
+if ($env:WMUX_PTY_ID -and $env:WMUX_WORKSPACE_ID) {
+    $__wmux_codex_command = Get-Command codex -ErrorAction SilentlyContinue
+    $__wmux_wmux_command = Get-Command wmux -CommandType Application,ExternalScript -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ((-not $__wmux_codex_command -or $__wmux_codex_command.CommandType -notin @('Alias','Function','Filter')) -and $__wmux_wmux_command) {
+        $__wmux_codex_native = Get-Command codex -CommandType Application,ExternalScript -ErrorAction SilentlyContinue | Select-Object -First 1
+        if ($__wmux_codex_native) {
+            $global:__wmux_codex_real = if ($__wmux_codex_native.Path) { $__wmux_codex_native.Path } else { $__wmux_codex_native.Source }
+            $global:__wmux_codex_launcher = if ($__wmux_wmux_command.Path) { $__wmux_wmux_command.Path } else { $__wmux_wmux_command.Source }
+
+            function global:codex {
+                if ($env:WMUX_CODEX_WRAP -eq '0' -or -not $env:WMUX_PTY_ID -or -not $env:WMUX_WORKSPACE_ID) {
+                    & $global:__wmux_codex_real @args
+                    return
+                }
+
+                $__wmux_sub = ''
+                $__wmux_skip = $false
+                $__wmux_end = $false
+                $__wmux_image = $false
+                $__wmux_server = $false
+                $__wmux_pass = $false
+                $__wmux_value_options = @('-c','--config','-m','--model','-p','--profile','-s','--sandbox','-a','--ask-for-approval','-C','--cd','--enable','--disable','--add-dir','--local-provider','--remote-auth-token-env')
+                $__wmux_server_words = @('app-server','exec-server','remote-control','daemon')
+                foreach ($__wmux_item in $args) {
+                    $__wmux_a = [string]$__wmux_item
+                    if ($__wmux_server_words -contains $__wmux_a) { $__wmux_server = $true }
+                    if ($__wmux_end) { continue }
+                    if ($__wmux_skip) { $__wmux_skip = $false; continue }
+                    if ($__wmux_a -eq '--') { $__wmux_end = $true; continue }
+                    if ($__wmux_a -in @('--remote','--no-daemon') -or $__wmux_a.StartsWith('--remote=')) { $__wmux_pass = $true; continue }
+                    if ($__wmux_a -in @('-h','--help','-V','--version')) { $__wmux_pass = $true; continue }
+                    if ($__wmux_sub -or $__wmux_image) { continue }
+                    if ($__wmux_value_options -contains $__wmux_a) { $__wmux_skip = $true; continue }
+                    if ($__wmux_a -in @('-i','--image') -or $__wmux_a -like '-i?*' -or $__wmux_a -like '--image=*') { $__wmux_image = $true; continue }
+                    if ($__wmux_a -like '-[cmpsaC]?*') { continue }
+                    if ($__wmux_a.StartsWith('--') -and $__wmux_a.Contains('=')) {
+                        $__wmux_name = $__wmux_a.Substring(0,$__wmux_a.IndexOf('='))
+                        if ($__wmux_value_options -contains $__wmux_name) { continue }
+                    }
+                    if ($__wmux_a.StartsWith('-')) { continue }
+                    $__wmux_sub = $__wmux_a
+                }
+
+                if ($__wmux_server -or $__wmux_sub -in @('agents','login','logout','mcp','plugin','app','completion','update','doctor','sandbox','debug','apply','a','queue','archive','delete','migrate-rollouts','unarchive','cloud','features','help')) {
+                    # These commands may create/manage the shared server. Do
+                    # not seed it with this pane's WMUX_* routing environment.
+                    $__wmux_saved = @{}
+                    foreach ($__wmux_key in [Environment]::GetEnvironmentVariables('Process').Keys) {
+                        $__wmux_name = [string]$__wmux_key
+                        if ($__wmux_name.StartsWith('WMUX_', [StringComparison]::OrdinalIgnoreCase)) {
+                            $__wmux_saved[$__wmux_name] = [Environment]::GetEnvironmentVariable($__wmux_name, 'Process')
+                            [Environment]::SetEnvironmentVariable($__wmux_name, $null, 'Process')
+                        }
+                    }
+                    try {
+                        & $global:__wmux_codex_real @args
+                    } finally {
+                        foreach ($__wmux_key in $($__wmux_saved.Keys)) {
+                            [Environment]::SetEnvironmentVariable([string]$__wmux_key, [string]$__wmux_saved[$__wmux_key], 'Process')
+                        }
+                    }
+                    return
+                }
+
+                if ($__wmux_pass -or $__wmux_sub -in @('exec','e','review')) {
+                    & $global:__wmux_codex_real @args
+                    return
+                }
+
+                # Default, resume, fork, prompts and image-driven TUI sessions
+                # all go through the authenticated pane relay.
+                & $global:__wmux_codex_launcher codex @args
+            }
+        }
+    }
+}`
+
+// -----------------------------------------------------------------------
 // PowerShell (pwsh 7+ and Windows PowerShell 5.1) — uses PSReadLine hook
 // for the command_start marker and prompt function for A/B/D.
 // -----------------------------------------------------------------------
@@ -294,6 +386,8 @@ if ($env:WMUX_SHELL_INTEGRATION -eq '0') { return }
 # without console method access, and a missing semantic marker is far better
 # than a per-keystroke error.
 if ($ExecutionContext.SessionState.LanguageMode -ne 'FullLanguage') { return }
+
+${PWSH_CODEX_RELAY_GUARD}
 
 $global:__wmux_last_exit = 0
 

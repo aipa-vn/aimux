@@ -409,10 +409,19 @@ thread id and keeps the existing resolution. A call without a thread id whose
 parent could not be inspected also keeps it.
 
 On Windows, `wmux codex` records an owner through the pane relay. A thread with
-a live owner resolves to it. For compatibility, sessions without an owner keep
-the existing resolution: the walk to the pane that started the server. Plain
-`codex` in PowerShell does not use the relay; use the launcher described above
-for shared-daemon sessions that need pane-specific identity.
+a live owner resolves to it. The PowerShell shell integration (v15) wraps
+interactive `codex`, `codex resume`, `codex fork` and prompt forms so they
+use this pane relay automatically. It leaves `--version`, `--help`,
+`--no-daemon`, explicit `--remote`, and `exec`/`e`/`review` on the native
+Codex executable. Set `WMUX_CODEX_WRAP=0` before launching PowerShell to opt
+out. Existing PowerShell sessions need their profile integration refreshed
+(the daemon installs the new version on the next shell integration install)
+and a new pane shell.
+
+For compatibility, sessions started outside a wmux pane or without a usable
+`wmux` launcher keep their existing resolution. Plain `codex` from a shell
+that has not loaded integration v15 does not use the relay; run `wmux codex`
+explicitly in that case.
 
 Diagnostics go to the MCP server's stderr: `identity: parent shared-server`,
 `identity: codex-thread HIT ws=… pty=…` or `identity: codex-thread MISS <reason>`.
