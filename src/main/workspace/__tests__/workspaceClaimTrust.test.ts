@@ -11,10 +11,13 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { __resetWorkspaceMirrorForTest, getWorkspaceMirror } from '../WorkspaceMirror';
 import {
   __resetWorkspaceClaimTrustForTesting,
+  BROWSER_SURFACE_CLAIM_TTL_MS,
   claimTokenForPane,
+  mintBrowserSurfaceClaimToken,
   lookupWorkspaceClaim,
   mintWorkspaceClaimToken,
   reconcileWorkspaceClaims,
+  revokeBrowserSurfaceClaimTokensFor,
   revokeWorkspaceClaimToken,
   revokeWorkspaceClaimTokensFor,
 } from '../workspaceClaimTrust';
@@ -51,6 +54,42 @@ describe('workspaceClaimTrust — minting', () => {
   it('trims the binding so a padded id cannot mint a second, unmatchable one', () => {
     const token = mintWorkspaceClaimToken('  ws-padded  ');
     expect(lookupWorkspaceClaim(token)).toEqual({ kind: 'bound', workspaceId: 'ws-padded' });
+  });
+});
+
+describe('workspaceClaimTrust — Browser Bridge', () => {
+  it('binds a token to exactly one workspace and browser surface', () => {
+    const token = mintBrowserSurfaceClaimToken('ws-1', 'surface-1');
+    expect(token).toBeTruthy();
+    expect(lookupWorkspaceClaim(token)).toEqual({
+      kind: 'bound',
+      workspaceId: 'ws-1',
+      browserOnly: true,
+      browserSurfaceId: 'surface-1',
+    });
+  });
+
+  it('re-issuing a surface token invalidates its previous token', () => {
+    const first = mintBrowserSurfaceClaimToken('ws-1', 'surface-1');
+    const second = mintBrowserSurfaceClaimToken('ws-1', 'surface-1');
+    expect(lookupWorkspaceClaim(first)).toEqual({ kind: 'stale' });
+    expect(lookupWorkspaceClaim(second)).toMatchObject({ kind: 'bound', browserSurfaceId: 'surface-1' });
+  });
+
+  it('expires a Browser Bridge token after its one-hour lifetime', () => {
+    let clock = 1_000;
+    __resetWorkspaceClaimTrustForTesting(() => clock);
+    const token = mintBrowserSurfaceClaimToken('ws-1', 'surface-1');
+    clock += BROWSER_SURFACE_CLAIM_TTL_MS;
+    expect(lookupWorkspaceClaim(token)).toEqual({ kind: 'stale' });
+  });
+
+  it('revokes one surface without revoking a different surface', () => {
+    const shared = mintBrowserSurfaceClaimToken('ws-1', 'surface-1');
+    const other = mintBrowserSurfaceClaimToken('ws-1', 'surface-2');
+    expect(revokeBrowserSurfaceClaimTokensFor('surface-1')).toBe(1);
+    expect(lookupWorkspaceClaim(shared)).toEqual({ kind: 'stale' });
+    expect(lookupWorkspaceClaim(other)).toMatchObject({ kind: 'bound', browserSurfaceId: 'surface-2' });
   });
 });
 
