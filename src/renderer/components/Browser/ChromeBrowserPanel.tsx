@@ -5,6 +5,7 @@ import {
   type BrowserNavigateDetail,
 } from '../../utils/browserPane';
 import { isPrivateBrowserPartition } from '../../../shared/privateBrowser';
+import { useStore } from '../../stores';
 
 interface ChromeBrowserPanelProps {
   surfaceId: string;
@@ -51,6 +52,7 @@ export default function ChromeBrowserPanel({
   onClose,
 }: ChromeBrowserPanelProps) {
   const api = window.electronAPI?.browser?.chrome;
+  const updateBrowserUrl = useStore((s) => s.updateBrowserUrl);
   const [url, setUrl] = useState(initialUrl);
   const [status, setStatus] = useState<ChromeStatus | null>(null);
   const [busy, setBusy] = useState(false);
@@ -105,13 +107,14 @@ export default function ChromeBrowserPanel({
         chromeSurfaceId.current = result.surfaceId;
       }
       setUrl(target);
+      updateBrowserUrl(surfaceId, target);
       await refreshStatus();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
       setBusy(false);
     }
-  }, [api, isPrivate, refreshStatus, status?.liveAttach, workspaceId]);
+  }, [api, isPrivate, refreshStatus, status?.liveAttach, updateBrowserUrl, workspaceId, surfaceId]);
 
   useEffect(() => {
     void refreshStatus();
