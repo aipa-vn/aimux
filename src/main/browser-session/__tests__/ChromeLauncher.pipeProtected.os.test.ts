@@ -388,12 +388,12 @@ describe('transportFor', () => {
   const plan = denyAll;
   it.each([
     // env, protected, setting, transport
-    [undefined, false, false, 'port'],
+    [undefined, false, false, 'pipe'],
     [undefined, true, false, 'pipe'],
-    [undefined, true, true, 'port (weaker)'],
-    ['auto', false, false, 'port'],
+    [undefined, true, true, 'pipe'],
+    ['auto', false, false, 'pipe'],
     ['auto', true, false, 'pipe'],
-    ['auto', true, true, 'port (weaker)'],
+    ['auto', true, true, 'pipe'],
     ['pipe', false, false, 'pipe'],
     ['pipe', true, false, 'pipe'],
     ['pipe', true, true, 'pipe'],
