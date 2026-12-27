@@ -20,6 +20,9 @@ on:
     types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - .github/workflows/platform-builds.yml
+      - .github/workflows/ci.yml
+      - .github/workflows/perf.yml
+      - src/renderer/components/Bots/__tests__/BotsPage.dynamic.test.tsx
       - forge.config.ts
       - scripts/build-native-hooks.mjs
       - scripts/build-native-terminal.mjs
