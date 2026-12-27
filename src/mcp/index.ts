@@ -3,6 +3,9 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import {
   getClientIdentity,
+  getBrowserBridgeContext,
+  getWorkspaceToken,
+  setBrowserBridgeContext,
   runWithCallerPtyIdSource,
   runWithWorkspaceTokenSource,
   runWithStaleIdentityHandler,
@@ -1490,6 +1493,8 @@ async function refuseUnattributedRemoteTaskCall(
  * guessed id could only turn into a refusal.
  */
 async function requireBrowserWorkspaceId(opts: { claim?: boolean } = {}): Promise<string> {
+  const bridge = getBrowserBridgeContext();
+  if (bridge) return bridge.workspaceId;
   if (codexCallScope.getStore()?.mode === 'thread') return requireWorkspaceId();
   // Windows skips the parent inspection for a threadless call (decideCodexMode),
   // so a browser call does it here: a shared server without thread attribution
@@ -1726,6 +1731,69 @@ server.tool(
   },
 );
 
+// === Browser Bridge: connect this MCP session to one operator-shared tab ===
+server.tool(
+  'browser_bridge_connect',
+  'Connect this MCP session to one Built-in browser tab the user explicitly shared from its wmux Browser panel. Paste the token copied by the Share tab button. While connected, wmux RPC calls are restricted to that one tab; terminal, workspace, and other non-browser RPC tools are refused. Use browser_bridge_disconnect when finished.',
+  { token: z.string().min(32).max(128) },
+  async ({ token }) => {
+    const previousBridge = getBrowserBridgeContext();
+    const previousWorkspaceToken = previousBridge?.previousWorkspaceToken ?? getWorkspaceToken();
+    setBrowserBridgeContext(undefined);
+    setWorkspaceToken(token);
+    try {
+      const info = await sendRpc('browser.cdp.info', {}) as {
+        targets?: Array<{ surfaceId?: unknown; workspaceId?: unknown }>;
+        workspaceBackend?: string;
+      };
+      const targets = Array.isArray(info?.targets) ? info.targets : [];
+      if (info?.workspaceBackend !== 'builtin' || targets.length !== 1) {
+        throw new Error('Browser Bridge token is invalid, expired, revoked, or no longer points to one live Built-in tab.');
+      }
+      const target = targets[0];
+      if (typeof target.surfaceId !== 'string' || typeof target.workspaceId !== 'string') {
+        throw new Error('Browser Bridge handshake returned an incomplete tab identity.');
+      }
+      setBrowserBridgeContext({
+        workspaceId: target.workspaceId,
+        surfaceId: target.surfaceId,
+        previousWorkspaceToken,
+      });
+      return {
+        content: [{
+          type: 'text' as const,
+          text: `Connected to the user-approved Built-in tab (surface ${target.surfaceId}). Browser tools are now restricted to that tab. Use browser_bridge_disconnect when finished.`,
+        }],
+      };
+    } catch (error) {
+      setWorkspaceToken(previousWorkspaceToken);
+      setBrowserBridgeContext(previousBridge);
+      throw error;
+    }
+  },
+);
+
+server.tool(
+  'browser_bridge_disconnect',
+  'Disconnect this MCP session from the shared tab, revoke its Browser Bridge token, and restore its previous workspace claim.',
+  {},
+  async () => {
+    const bridge = getBrowserBridgeContext();
+    if (!bridge) {
+      return { content: [{ type: 'text' as const, text: 'No Browser Bridge session is active.' }] };
+    }
+    try {
+      await sendRpc('browser.bridge', { action: 'revoke', surfaceId: bridge.surfaceId });
+    } catch {
+      // Expiry or an earlier UI revoke is already a safe terminal state.
+    } finally {
+      setBrowserBridgeContext(undefined);
+      setWorkspaceToken(bridge.previousWorkspaceToken);
+    }
+    return { content: [{ type: 'text' as const, text: 'Browser Bridge disconnected and its tab grant was revoked.' }] };
+  },
+);
+
 // === Playwright browser tools ===
 // One recording ring per SERVER, i.e. per broker connection. Not a module
 // singleton: the broker gives every accepted connection its own McpServer, and
@@ -1754,7 +1822,12 @@ registerReplayTools(browserServer, browserToolDeps, MCP_CATALOG_OPTIONS);
 // browser_repl and repl_run run caller-supplied code in this process, outside
 // the per-operation browser checks: refused on a protected pane, and wherever
 // main has not answered that the pane is unprotected.
-const codeToolGate = (tool: string) => assertCodeToolAllowed(browserToolDeps, tool);
+const codeToolGate = (tool: string) => {
+  if (getBrowserBridgeContext()) {
+    throw new Error(`${tool} is unavailable through Browser Bridge. Use the individual browser_* tools, which remain scoped to the shared tab.`);
+  }
+  return assertCodeToolAllowed(browserToolDeps, tool);
+};
 registerBrowserReplTool(server, browserTools, MCP_CATALOG_OPTIONS, codeToolGate);
 
 // The engine's auto-open (getPage Strategy 4) issues browser.open outside any
