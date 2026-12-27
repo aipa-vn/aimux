@@ -44,6 +44,10 @@ process.env.WMUX_DATA_SUFFIX ??= '-vitest';
 // Read by assertNotLiveWmuxDataDir: without this marker a vitest run refuses the
 // live data dir even when HOME was never overridden.
 process.env.WMUX_TEST_ISOLATED = '1';
+// AutoUpdater is disabled in the shipped app. The isolated Vitest harness
+// enables its implementation only so the updater's security/transport tests
+// can exercise the real code without enabling it in a desktop build.
+if (process.env.NODE_ENV === 'test') process.env.WMUX_UPDATER_TESTING ??= '1';
 
 // Remove the temp HOME once this file's tests are done; a setup file's afterAll
 // runs after the file's own. A process 'exit' handler used to be the only
