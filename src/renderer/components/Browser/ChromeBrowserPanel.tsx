@@ -267,6 +267,7 @@ export default function ChromeBrowserPanel({
           </button>
           <button
             type="button"
+            data-chrome-close
             onClick={() => void close()}
             className="ml-auto rounded-md border px-3 py-1.5 text-xs"
             style={{ borderColor: 'var(--border)', color: 'var(--text-main)' }}
