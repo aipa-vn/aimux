@@ -35,7 +35,7 @@ vi.mock('node:fs', async (orig) => {
   };
 });
 
-import { ChromeLauncher, chromeSaid, chromeTransportKind, setPipeRelayForTests } from '../ChromeLauncher';
+import { ChromeLauncher, chromeSaid, chromeTransportKind, setPipeRelayForTests, transportFor } from '../ChromeLauncher';
 import { CdpPipeRelay, type RelayGrant } from '../CdpPipeRelay';
 import { CDP_PIPE_COMMAND_TIMEOUT_MS } from '../CdpPipeMux';
 import { CHROME_START_CEILING_MS } from '../../../shared/chromeStart';
@@ -137,11 +137,18 @@ function dial(grant: RelayGrant): Promise<WebSocket> {
 }
 
 describe('ChromeLauncher over a debugging pipe', () => {
-  it('is off by default', () => {
+  it('uses the debugging pipe by default and requires explicit opt-in for a port', () => {
     vi.unstubAllEnvs();
-    expect(chromeTransportKind()).toBe('port');
-    vi.stubEnv('WMUX_CHROME_TRANSPORT', 'pipe');
     expect(chromeTransportKind()).toBe('pipe');
+    expect(transportFor(null)).toEqual({ kind: 'pipe', weaker: false });
+    expect(transportFor({} as never)).toEqual({ kind: 'pipe', weaker: false });
+
+    vi.stubEnv('WMUX_CHROME_TRANSPORT', 'port');
+    expect(chromeTransportKind()).toBe('port');
+    expect(transportFor(null)).toEqual({ kind: 'port', weaker: false });
+    // A protected profile cannot be weakened by the environment alone.
+    expect(transportFor({} as never)).toEqual({ kind: 'pipe', weaker: false });
+    expect(transportFor({} as never, true)).toEqual({ kind: 'port', weaker: true });
   });
 
   it('starts Edge with implicit sign-in and sync off, and Chrome without those flags', async () => {

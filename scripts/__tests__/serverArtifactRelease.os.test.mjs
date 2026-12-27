@@ -157,7 +157,7 @@ describe('release.yml server artifacts', () => {
   }
   const step = (text, name) => text.indexOf(`- name: ${name}\n`);
 
-  it('builds each arch natively on its own runner, in the workflow pull requests run too', () => {
+  it('builds the supported Linux x64 server artifact natively, in the workflow pull requests run too', () => {
     expect(job('server')).toMatch(/\n {4}uses: \.\/\.github\/workflows\/server-artifact\.yml\n/);
     expect(SERVER_WORKFLOW).toMatch(/\non:\n {2}workflow_call:\n {2}pull_request:\n/);
     for (const file of ['build-server-artifact.mjs', 'build-server-artifact-container.sh', 'prove-server-artifact.mjs', 'prove-server-artifact.sh', 'build-native-terminal.mjs', 'verify-native-terminal-package.cjs']) {
@@ -176,7 +176,7 @@ describe('release.yml server artifacts', () => {
     }
     const server = job('server', SERVER_WORKFLOW);
     expect(server).toMatch(/arch: x64\n\s+runner: ubuntu-22\.04\n/);
-    expect(server).toMatch(/arch: arm64\n\s+runner: ubuntu-22\.04-arm\n/);
+    expect(server).not.toMatch(/arch: arm64\n/);
     expect(server).toContain('bash scripts/build-server-artifact-container.sh "$ARCH" out/server');
   });
 

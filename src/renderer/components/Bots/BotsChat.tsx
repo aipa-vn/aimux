@@ -2514,7 +2514,7 @@ function useChatMarkdown(
           return (
             <span data-bots-mention={row.bot.id} className="wmux-bots-mention" style={{ color: botIdentityColor(row.bot.id) }}>
               <BotAvatar bot={row.bot} size={14} />
-              {name}
+              <span data-bots-mention-name>{name}</span>
             </span>
           );
         },

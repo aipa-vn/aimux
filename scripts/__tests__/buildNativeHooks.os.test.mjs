@@ -123,11 +123,12 @@ describe('build-native-hooks', () => {
     }
   });
 
-  it('is built and tested in CI on mac arm64, win x64, linux x64 and linux arm64', () => {
+  it('is built and tested in CI on the shipped macOS, Windows and Linux lanes', () => {
     const workflow = read('.github', 'workflows', 'native-hooks.yml');
-    for (const os of ['macos-15', 'windows-2022', 'ubuntu-22.04', 'ubuntu-22.04-arm']) {
+    for (const os of ['macos-15', 'windows-2022', 'ubuntu-22.04']) {
       expect(workflow).toContain(`os: ${os},`);
     }
+    expect(workflow).not.toContain('ubuntu-22.04-arm');
     expect(workflow).toContain("WMUX_REQUIRE_NATIVE_HOOKS: '1'");
     expect(workflow).toContain('node scripts/build-native-hooks.mjs');
   });

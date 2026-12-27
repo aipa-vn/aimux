@@ -231,6 +231,7 @@ import { DangerousActionConsent } from './browser-session/dangerousActionConsent
 import { registerBrowserConsentRpc } from './pipe/handlers/browserConsent.rpc';
 import { registerBrowserConsentGrantsIpc } from './ipc/handlers/browserConsentGrants.handler';
 import { registerBrowserAgentControlIpc } from './ipc/handlers/browserAgentControl.handler';
+import { registerChromeBrowserIpc } from './ipc/handlers/chromeBrowser.handler';
 import { registerBrowserHelpIpc } from './ipc/handlers/browserHelp.handler';
 import { BrowserAgentControl } from './browser-session/BrowserAgentControl';
 import { BROWSER_AGENT_CONTROL_IPC } from '../shared/browserAgentControl';
@@ -2336,6 +2337,15 @@ registerBrowserAgentControlIpc(ipcMain, {
     list: (workspaceId) => chromeRegistry.listLiveBorrows(workspaceId),
     returnTab: (workspaceId, surfaceId) => chromeRegistry.returnLiveBorrow(workspaceId, surfaceId),
   },
+});
+registerChromeBrowserIpc(ipcMain, {
+  getWindow: () => mainWindow,
+  backend: () => browserBackendStore.get(),
+  chrome: chromeRegistry,
+  workspaceExists: (workspaceId) =>
+    getWorkspaceMirror().getEntries()?.some((entry) => entry.id === workspaceId) ?? false,
+  validateNavigation: (url) =>
+    validateResolvedNavigationUrl(url, navigationPolicyOptions(browserBackendStore.allowPrivateNetwork())),
 });
 registerBrowserConsentGrantsIpc(ipcMain, {
   getWindow: () => mainWindow,

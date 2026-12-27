@@ -3137,7 +3137,7 @@ describe('Bots page', () => {
     expect(next.getAttribute('data-run-end')).toBe('true');
     expect(next.querySelector('.wmux-bots-msg-gutter [data-bot-avatar]')).toBeNull();
     const mention = next.querySelector(`[data-bots-mention="${VERIFIER}"]`)!;
-    expect(mention.textContent).toBe('Verifier');
+    expect(mention.querySelector('[data-bots-mention-name]')?.textContent).toBe('Verifier');
     expect(mention.querySelector('[data-bot-avatar]')).not.toBeNull();
     // The owner's message is its own bubble on the right, read as markdown.
     const mine = q('[data-bots-bubble="owner"]')!;

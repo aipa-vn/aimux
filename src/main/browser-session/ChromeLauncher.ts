@@ -153,11 +153,11 @@ export function chromeTargetWatcherEnabled(): boolean {
 }
 
 /**
- * Whether `WMUX_CHROME_TRANSPORT=pipe` puts every profile on the debugging
- * pipe (fds 3 and 4). A launch's own transport is transportFor's.
+ * The default dedicated Chrome transport. The debugging pipe is preferred;
+ * DevTools TCP is available only through an explicit development opt-in.
  */
 export function chromeTransportKind(): 'port' | 'pipe' {
-  return process.env.WMUX_CHROME_TRANSPORT === 'pipe' ? 'pipe' : 'port';
+  return process.env.WMUX_CHROME_TRANSPORT === 'port' ? 'port' : 'pipe';
 }
 
 /** The transport one launch uses, and whether a protected profile runs on the port. */
@@ -169,16 +169,15 @@ export interface ChromeTransportChoice {
 
 /**
  * The transport for a launch under `plan` (null: unprotected).
- *  - A protected profile runs on the pipe. Only `protectedPortAllowed` (the
- *    operator's setting) puts it on the port; the environment alone never does,
- *    and `WMUX_CHROME_TRANSPORT=pipe` keeps it on the pipe even then.
- *  - An unprotected profile runs on the port, or on the pipe with
- *    `WMUX_CHROME_TRANSPORT=pipe`. Unset, `auto` and `port` all mean this
- *    split.
+ *  - The pipe is the default for every dedicated Chrome instance.
+ *  - An unprotected profile may opt into a DevTools TCP port only with the
+ *    explicit `WMUX_CHROME_TRANSPORT=port` development/compatibility setting.
+ *  - A protected profile still requires `protectedPortAllowed` before it can
+ *    use a port; the environment setting alone never weakens that boundary.
  */
 export function transportFor(plan: ChromeProtectionPlan | null, protectedPortAllowed = false): ChromeTransportChoice {
-  const pipeForAll = process.env.WMUX_CHROME_TRANSPORT === 'pipe';
-  const kind: 'port' | 'pipe' = pipeForAll ? 'pipe' : plan && !protectedPortAllowed ? 'pipe' : 'port';
+  const portOptIn = process.env.WMUX_CHROME_TRANSPORT === 'port';
+  const kind: 'port' | 'pipe' = portOptIn && (!plan || protectedPortAllowed) ? 'port' : 'pipe';
   return { kind, weaker: !!plan && kind === 'port' };
 }
 
@@ -3690,6 +3689,30 @@ export class ChromeLauncherRegistry {
       return { ...(workspaceId !== undefined && { workspaceId }), profile, client: launcher };
     }
     return null;
+  }
+
+  /** Stop only an AIMUX-owned dedicated profile. The reserved Live Chrome
+   *  profile belongs to the user and is never terminated by this control. */
+  async stopProfile(profile: string): Promise<{ ok: boolean; stopped?: boolean; error?: string }> {
+    validateBrowserProfileName(profile);
+    if (profile === LIVE_CHROME_PROFILE) {
+      return { ok: false, error: 'Live Chrome is user-owned and cannot be stopped by AIMUX' };
+    }
+    const launcher = this.launchers.get(profile);
+    if (!(launcher instanceof ChromeLauncher)) return { ok: true, stopped: false };
+    try {
+      // Keep the launcher in the registry until it has exited. Concurrent opens
+      // then fail against the disposing instance instead of spawning a second
+      // Chrome on the same profile directory.
+      await launcher.dispose();
+      return { ok: true, stopped: true };
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) };
+    } finally {
+      if (this.launchers.get(profile) === launcher && !launcher.isRunning()) {
+        this.launchers.delete(profile);
+      }
+    }
   }
 
   /**

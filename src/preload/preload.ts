@@ -1429,6 +1429,39 @@ const electronAPI = {
       ipcRenderer.sendSync('browser:get-backend-sync'),
     setBackend: (backend: 'builtin' | 'external' | 'chrome') =>
       ipcRenderer.invoke('browser:set-backend', backend),
+    chrome: {
+      /** Start/open a dedicated Chrome tab for this workspace. */
+      openTab: (url: string, workspaceId?: string): Promise<{
+        ok: boolean;
+        surfaceId?: string;
+        targetId?: string;
+        url?: string;
+        error?: string;
+      }> => ipcRenderer.invoke('browser:chrome:open', { url, workspaceId }),
+      /** Navigate a previously opened, workspace-owned Chrome tab over CDP. */
+      navigate: (surfaceId: string, url: string, workspaceId: string): Promise<{
+        ok: boolean;
+        surfaceId?: string;
+        url?: string;
+        error?: string;
+      }> => ipcRenderer.invoke('browser:chrome:navigate', { surfaceId, url, workspaceId }),
+      closeTab: (surfaceId: string, workspaceId: string): Promise<{
+        ok: boolean;
+        closed?: boolean;
+        error?: string;
+      }> => ipcRenderer.invoke('browser:chrome:close', { surfaceId, workspaceId }),
+      status: (workspaceId?: string): Promise<{
+        ok: boolean;
+        profile?: string;
+        running?: boolean;
+        cdpPort?: number | null;
+        liveAttach?: boolean;
+        transport?: string;
+        error?: string;
+      }> => ipcRenderer.invoke('browser:chrome:status', { workspaceId }),
+      stop: (workspaceId?: string): Promise<{ ok: boolean; stopped?: boolean; error?: string }> =>
+        ipcRenderer.invoke('browser:chrome:stop', { workspaceId }),
+    },
     // Settings → Browser → Allow private network addresses. Main owns it; the
     // set resolves to the value now in force and whether the file kept it.
     getAllowPrivateNetwork: (): Promise<AllowPrivateNetworkState> => ipcRenderer.invoke(BROWSER_PRIVATE_NETWORK_IPC.get),
