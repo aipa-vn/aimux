@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import {
   BROWSER_NAVIGATE_EVENT,
   isSafeBrowserUrl,
@@ -88,7 +88,7 @@ export default function ChromeBrowserPanel({
     setError(null);
     try {
       const existing = chromeSurfaceId.current;
-      if (existing && !newTab) {
+      if (existing && !newTab && !status?.liveAttach) {
         const result = await api.navigate(existing, target, workspaceId);
         if (!result.ok) {
           chromeSurfaceId.current = null;
@@ -111,7 +111,7 @@ export default function ChromeBrowserPanel({
     } finally {
       setBusy(false);
     }
-  }, [api, isPrivate, refreshStatus, workspaceId]);
+  }, [api, isPrivate, refreshStatus, status?.liveAttach, workspaceId]);
 
   useEffect(() => {
     void refreshStatus();
@@ -133,7 +133,7 @@ export default function ChromeBrowserPanel({
     return () => document.removeEventListener(BROWSER_NAVIGATE_EVENT, onNavigate);
   }, [openOrNavigate, surfaceId]);
 
-  const submit = (event: React.FormEvent) => {
+  const submit = (event: FormEvent) => {
     event.preventDefault();
     const target = normalizeInput(url);
     if (!target) {
