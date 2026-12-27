@@ -48,6 +48,7 @@ import { normalizeUrlKey, stepsFingerprint } from '../../../shared/browserReplay
 import { HumanBehavior } from '../../browser-session/HumanBehavior';
 import { surfaceOpeners, type OpenerCaller } from '../../browser-session/SurfaceOpeners';
 import { resolvePaneForPty } from '../../workspace/ptyOwnership';
+import { BROWSER_SURFACE_CLAIM_TTL_MS, mintBrowserSurfaceClaimToken, revokeBrowserSurfaceClaimTokensFor } from '../../workspace/workspaceClaimTrust';
 import { PANE_PROFILE_UNRESOLVED_CODE, type ChromePaneBindings } from '../../../shared/chromePaneBinding';
 import {
   NEEDS_CONSENT_CODE,
@@ -2725,6 +2726,21 @@ export function registerBrowserRpc(
       throw scopeRefusalError(method, decision.reason);
     }
 
+    const bridgeSurfaceId =
+      ctx?.workspaceClaim?.kind === 'bound' ? ctx.workspaceClaim.browserSurfaceId : undefined;
+    if (bridgeSurfaceId) {
+      if (backend() !== 'builtin') {
+        throw new Error(`${method}: Browser Bridge currently supports the Built-in browser backend only.`);
+      }
+      const requestedSurfaceId =
+        typeof params['surfaceId'] === 'string' ? params['surfaceId'] : undefined;
+      if (requestedSurfaceId !== undefined && requestedSurfaceId !== bridgeSurfaceId) {
+        throw new Error(`${method}: BROWSER_BRIDGE_SCOPE_REFUSED: this MCP session may act only on the tab the user shared.`);
+      }
+      if (method !== 'browser.tabs' && method !== 'browser.cdp.info' && method !== 'browser.navigationPolicy.get') {
+        params['surfaceId'] = bridgeSurfaceId;
+      }
+    }
     return decision.workspaceId;
   };
 
@@ -3654,6 +3670,44 @@ export function registerBrowserRpc(
   });
 
   /**
+   * browser.bridge — operator-minted, single-tab Built-in Browser grant.
+   * The bearer can revoke only the exact surface bound by its claim.
+   */
+  router.register('browser.bridge', async (params, ctx) => {
+    const surfaceId = typeof params['surfaceId'] === 'string' ? params['surfaceId'].trim() : '';
+    if (!surfaceId) throw new Error('browser.bridge: surfaceId is required.');
+    const action = params['action'] === 'revoke'
+      ? 'revoke'
+      : params['action'] === 'create' || params['action'] === undefined ? 'create' : '';
+    if (!action) throw new Error('browser.bridge: action must be create or revoke.');
+
+    const bridgeSurfaceId =
+      ctx?.workspaceClaim?.kind === 'bound' ? ctx.workspaceClaim.browserSurfaceId : undefined;
+    if (action === 'revoke') {
+      if (ctx?.operator !== true && bridgeSurfaceId !== surfaceId) {
+        throw new Error('browser.bridge: only the operator or holder of this exact tab grant may revoke it.');
+      }
+      return { ok: true, action, revoked: revokeBrowserSurfaceClaimTokensFor(surfaceId) };
+    }
+
+    if (ctx?.operator !== true) throw new Error('browser.bridge: only the wmux operator UI may share a tab.');
+    if (backend() !== 'builtin') throw new Error('browser.bridge: currently available for the Built-in browser backend only.');
+    const workspaceId = webviewCdpManager.workspaceOfTab(surfaceId);
+    if (!workspaceId) throw new Error('browser.bridge: the tab is no longer registered in a workspace.');
+    const target =
+      webviewCdpManager.getTarget(surfaceId, workspaceId)
+      ?? await webviewCdpManager.ensureAwake(surfaceId, workspaceId);
+    if (!target || target.surfaceId !== surfaceId || target.workspaceId !== workspaceId || target.botId) {
+      throw new Error('browser.bridge: the selected tab is not an available user browser surface.');
+    }
+    const held = agentControl?.refusal(surfaceId, 'browser.bridge');
+    if (held) throw new Error(`browser.bridge: ${held.message}`);
+    const token = mintBrowserSurfaceClaimToken(workspaceId, surfaceId);
+    if (!token) throw new Error('browser.bridge: could not issue a scoped token for this tab.');
+    return { ok: true, action, token, workspaceId, surfaceId, expiresInMs: BROWSER_SURFACE_CLAIM_TTL_MS };
+  });
+
+  /**
    * browser.tabs
    * Workspace-exact control-plane operations for the browser_tabs MCP tool.
    * params: { action, workspaceId, surfaceId?, url? }
@@ -3993,7 +4047,14 @@ export function registerBrowserRpc(
     });
     // A bot's tabs are listed to that bot's worker and the owner, and the
     // worker sees no other.
-    const listed = (rendered as { tabs?: Array<{ botId?: unknown }> } | null | undefined)?.tabs;
+    const listed = (rendered as { tabs?: Array<{ botId?: unknown; surfaceId?: unknown }> } | null | undefined)?.tabs;
+    const bridgeSurfaceId = ctx?.workspaceClaim?.kind === 'bound' ? ctx.workspaceClaim.browserSurfaceId : undefined;
+    if (action === 'list' && bridgeSurfaceId && Array.isArray(listed)) {
+      return applyBuiltinOpeners(
+        { ...(rendered as object), tabs: listed.filter((t) => t.surfaceId === bridgeSurfaceId) },
+        openerKeyOf(params),
+      );
+    }
     if (action === 'list' && ctx?.operator !== true && Array.isArray(listed)) {
       return applyBuiltinOpeners({ ...(rendered as object), tabs: listed.filter((t) => t.botId === ctx?.browserWorker?.botId) }, openerKeyOf(params));
     }
@@ -4907,9 +4968,11 @@ export function registerBrowserRpc(
       : undefined;
     const cdpPort = portOff ? 0 : webviewCdpManager.getCdpPort();
     // Main runs a browser worker's every action itself: no connection to attach with.
-    const discloseAttachInfo = !ctx?.browserWorker && canDiscloseBrowserAttachInfo(ctx);
+    const bridgeSurfaceId = ctx?.workspaceClaim?.kind === 'bound' ? ctx.workspaceClaim.browserSurfaceId : undefined;
+    const discloseAttachInfo = !bridgeSurfaceId && !ctx?.browserWorker && canDiscloseBrowserAttachInfo(ctx);
 
     const grant = ctx?.browserWorker;
+    const bridgeSurfaceId = ctx?.workspaceClaim?.kind === 'bound' ? ctx.workspaceClaim.browserSurfaceId : undefined;
     const listRelevantTargets = () => {
       const targets = webviewCdpManager.listTargets()
         // A bot's tab is offered to that bot's worker only.
@@ -4917,9 +4980,12 @@ export function registerBrowserRpc(
       // Server-side workspace scoping. An untagged target (older registration
       // path) is dropped from a scoped response rather than leaked, since it
       // cannot be proven to belong to the caller.
-      return callerWorkspaceId
+      const workspaceTargets = callerWorkspaceId
         ? targets.filter((t) => t.workspaceId === callerWorkspaceId)
         : targets;
+      return bridgeSurfaceId
+        ? workspaceTargets.filter((t) => t.surfaceId === bridgeSurfaceId)
+        : workspaceTargets;
     };
     let scopedTargets = listRelevantTargets();
 
