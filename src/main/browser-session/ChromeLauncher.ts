@@ -3691,6 +3691,30 @@ export class ChromeLauncherRegistry {
     return null;
   }
 
+  /** Stop only an AIMUX-owned dedicated profile. The reserved Live Chrome
+   *  profile belongs to the user and is never terminated by this control. */
+  async stopProfile(profile: string): Promise<{ ok: boolean; stopped?: boolean; error?: string }> {
+    validateBrowserProfileName(profile);
+    if (profile === LIVE_CHROME_PROFILE) {
+      return { ok: false, error: 'Live Chrome is user-owned and cannot be stopped by AIMUX' };
+    }
+    const launcher = this.launchers.get(profile);
+    if (!(launcher instanceof ChromeLauncher)) return { ok: true, stopped: false };
+    try {
+      // Keep the launcher in the registry until it has exited. Concurrent opens
+      // then fail against the disposing instance instead of spawning a second
+      // Chrome on the same profile directory.
+      await launcher.dispose();
+      return { ok: true, stopped: true };
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) };
+    } finally {
+      if (this.launchers.get(profile) === launcher && !launcher.isRunning()) {
+        this.launchers.delete(profile);
+      }
+    }
+  }
+
   /**
    * "Show in Chrome" for a pane: bring the newest tab of `profile` that belongs
    * to `workspaceId` to the front. Never launches — a profile whose Chrome is
