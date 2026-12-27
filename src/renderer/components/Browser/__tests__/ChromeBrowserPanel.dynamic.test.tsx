@@ -16,9 +16,10 @@ let chromeApi: {
   navigate: ReturnType<typeof vi.fn>;
   status: ReturnType<typeof vi.fn>;
   stop: ReturnType<typeof vi.fn>;
+  closeTab: ReturnType<typeof vi.fn>;
 };
 
-function mount(partition = 'persist:wmux-default'): void {
+function mount(partition = 'persist:wmux-default', onClose = () => undefined): void {
   container = document.createElement('div');
   document.body.appendChild(container);
   root = createRoot(container);
@@ -28,7 +29,7 @@ function mount(partition = 'persist:wmux-default'): void {
       workspaceId: 'workspace-1',
       initialUrl: 'http://localhost:4173/',
       partition,
-      onClose: () => undefined,
+      onClose,
     }));
   });
 }
@@ -46,6 +47,7 @@ beforeEach(() => {
     navigate: vi.fn(async (surfaceId: string, url: string) => ({ ok: true, surfaceId, url })),
     status: vi.fn(async () => ({ ok: true, profile: 'default', running: true, transport: 'pipe' })),
     stop: vi.fn(async () => ({ ok: true, stopped: true })),
+    closeTab: vi.fn(async (surfaceId: string) => ({ ok: true, closed: true, surfaceId })),
   };
   (window as unknown as { electronAPI: Record<string, unknown> }).electronAPI = {
     browser: { chrome: chromeApi },
@@ -96,6 +98,23 @@ describe('ChromeBrowserPanel — native Chrome surface', () => {
     expect(container.querySelector('webview')).toBeNull();
     expect(container.textContent).toContain('Private browser tabs are not supported');
     expect(container.querySelector('[role="alert"]')).not.toBeNull();
+  });
+
+  it('closes the workspace-owned Chrome tab when the browser pane closes', async () => {
+    const onClose = vi.fn();
+    mount('persist:wmux-default', onClose);
+    await flushEffects();
+
+    const close = container.querySelector<HTMLButtonElement>('[data-chrome-close]');
+    expect(close).not.toBeNull();
+    await act(async () => {
+      close?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(chromeApi.closeTab).toHaveBeenCalledWith('chrome-tab-1', 'workspace-1');
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 
   it('stops only the managed profile from the control surface', async () => {
