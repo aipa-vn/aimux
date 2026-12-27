@@ -143,6 +143,18 @@ export default function ChromeBrowserPanel({
     void openOrNavigate(target);
   };
 
+  const close = async () => {
+    const surfaceIdToClose = chromeSurfaceId.current;
+    try {
+      if (api && surfaceIdToClose) await api.closeTab(surfaceIdToClose, workspaceId);
+    } catch {
+      // Closing the pane must remain possible even if Chrome has already exited.
+    } finally {
+      chromeSurfaceId.current = null;
+      onClose();
+    }
+  };
+
   const stop = async () => {
     if (!api || !status?.running || status.liveAttach) return;
     setBusy(true);
@@ -252,7 +264,7 @@ export default function ChromeBrowserPanel({
           </button>
           <button
             type="button"
-            onClick={onClose}
+            onClick={() => void close()}
             className="ml-auto rounded-md border px-3 py-1.5 text-xs"
             style={{ borderColor: 'var(--border)', color: 'var(--text-main)' }}
           >
