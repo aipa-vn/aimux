@@ -14,6 +14,9 @@ name: x64 platform package builds
 # change how a package is built; drafts are skipped.
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - fix/windows-codex-browser-workspace
   schedule:
     - cron: '20 18 * * 6'
   pull_request:
