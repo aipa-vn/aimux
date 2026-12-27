@@ -160,7 +160,7 @@ jobs:
         if: needs.changes.outputs.relevant != 'false' && matrix.name == 'linux-x64'
         run: |
           # The script picks the newest vX.Y.Z tag; the checkout has none.
-          git fetch --quiet --no-tags --depth=1 origin '+refs/tags/v*:refs/tags/v*'
+          git fetch --quiet --no-tags --depth=1 https://github.com/openwong2kim/wmux.git '+refs/tags/v*:refs/tags/v*'
           cli="$(node scripts/fetch-last-release-cli.mjs "$RUNNER_TEMP/last-release")"
           WMUX_LAST_RELEASE_CLI="$cli" npx vitest run src/cli/commands/__tests__/setupHooks.downgrade.os.test.ts
       - name: Retain the staged binary
