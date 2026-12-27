@@ -7,8 +7,8 @@ import { CHROME_START_CEILING_MS } from '../../shared/chromeStart';
  *
  * Every launcher call that used to go to `http://127.0.0.1:<port>/json/*`, or
  * opened a browser-level CDP socket, goes through this interface. Two
- * transports serve it: the DevTools port (the default), and a debugging pipe
- * (`--remote-debugging-pipe`, off by default), where each method is the CDP
+ * transports serve it: the debugging pipe (the default), and an explicitly
+ * opted-in DevTools port, where each method is the CDP
  * command named here:
  *  - ping / browserEndpoint ↔ Browser.getVersion
  *  - listTargets            ↔ Target.getTargets
