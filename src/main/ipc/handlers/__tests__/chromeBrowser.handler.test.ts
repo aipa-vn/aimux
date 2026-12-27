@@ -14,11 +14,14 @@ function setup(backend: 'builtin' | 'external' | 'chrome' = 'chrome') {
     url,
     workspaceId,
   }));
+  const send = vi.fn(async () => ({ frameId: 'frame-1' }));
+  const pageSession = vi.fn(async () => ({ send }));
   const chrome = {
     forWorkspace: vi.fn(() => ({ openTab })),
     profileFor: vi.fn(() => 'default'),
     statusForWorkspace: vi.fn(async () => ({ profile: 'default', running: true, cdpPort: null, transport: 'pipe' })),
     stopProfile: vi.fn(async () => ({ ok: true, stopped: true })),
+    ownerOfSurface: vi.fn(() => ({ workspaceId: 'ws-1', profile: 'default', client: { pageSession } })),
   };
   const validateNavigation = vi.fn(async (url: string) => ({
     valid: url.startsWith('http://localhost') || url.startsWith('https://'),
@@ -34,7 +37,7 @@ function setup(backend: 'builtin' | 'external' | 'chrome' = 'chrome') {
   const trusted = { sender: webContents, senderFrame: mainFrame };
   const guest = { sender: { mainFrame: { id: 'guest' } }, senderFrame: { id: 'guest' } };
   const call = (channel: string, event: unknown, payload?: unknown) => handlers.get(channel)!(event, payload);
-  return { call, trusted, guest, chrome, openTab, validateNavigation };
+  return { call, trusted, guest, chrome, openTab, validateNavigation, send, pageSession };
 }
 
 describe('dedicated Chrome browser IPC', () => {
@@ -69,6 +72,30 @@ describe('dedicated Chrome browser IPC', () => {
     await expect(call(CHROME_BROWSER_IPC.open, trusted, { url: 'https://example.com/', workspaceId: 'missing' }))
       .resolves.toEqual({ ok: false, error: 'invalid payload' });
     expect(openTab).not.toHaveBeenCalled();
+  });
+
+  it('navigates only a surface owned by the requested workspace through its CDP page session', async () => {
+    const { call, trusted, chrome, pageSession, send } = setup();
+    await expect(call(CHROME_BROWSER_IPC.navigate, trusted, {
+      surfaceId: 'chrome-surface-1',
+      url: 'https://example.com/next',
+      workspaceId: 'ws-1',
+    })).resolves.toEqual({ ok: true, surfaceId: 'chrome-surface-1', url: 'https://example.com/next' });
+    expect(chrome.ownerOfSurface).toHaveBeenCalledWith('chrome-surface-1');
+    expect(pageSession).toHaveBeenCalledWith('chrome-surface-1');
+    expect(send).toHaveBeenCalledWith('Page.navigate', { url: 'https://example.com/next' });
+
+    chrome.ownerOfSurface.mockReturnValueOnce({
+      workspaceId: 'ws-other',
+      profile: 'default',
+      client: { pageSession },
+    } as never);
+    await expect(call(CHROME_BROWSER_IPC.navigate, trusted, {
+      surfaceId: 'chrome-surface-1',
+      url: 'https://example.com/forbidden',
+      workspaceId: 'ws-1',
+    })).resolves.toMatchObject({ ok: false });
+    expect(send).toHaveBeenCalledTimes(1);
   });
 
   it('reports status without creating a launcher and exposes a stop action', async () => {
