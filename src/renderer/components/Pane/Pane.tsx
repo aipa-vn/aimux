@@ -903,7 +903,6 @@ export default function PaneComponent({ pane, workspace, isActive, isWorkspaceVi
   // the cluster is absent. Subscribe the same way SurfaceTabs does.
   const paneActionsSetting = useStore((s) => s.paneActionsVisible);
   const chatViewEnabled = useStore((s) => s.chatViewEnabled);
-  const browserBackend = useStore((s) => s.browserBackend);
   // Browser mirror (wmux web /app): no split/stash/zoom cluster or corner zoom.
   const readOnly = useStore((s) => s.readOnly);
   // #977 follow-up — width-based collapse. The cluster is fixed-width and
@@ -1854,6 +1853,7 @@ export function SplitSurfaceView({
    *  body and takes a dragged tab on its edge bands (#3547). */
   bodyProps?: PaneBodyDropProps;
 }) {
+  const browserBackend = useStore((s) => s.browserBackend);
   const chatViewEnabled = useStore((s) => s.chatViewEnabled);
   const updateRemoteSurfaceTitle = useStore((s) => s.updateRemoteSurfaceTitle);
   const t = useT();
