@@ -73,6 +73,8 @@ jobs:
         uses: ./.github/actions/terminal-core
 
       - name: Package app
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
         run: npm run package
 
       # The harness exits nonzero on a *harness* failure (could not launch the
@@ -330,6 +332,8 @@ jobs:
         uses: ./.github/actions/terminal-core
 
       - name: Package app
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
         run: npm run package
 
       - name: Download first-run artifacts
