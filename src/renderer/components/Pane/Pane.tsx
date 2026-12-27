@@ -19,6 +19,7 @@ import { ChatV2Overlay, useChatSurfaceView } from '../ChatV2/ChatSurface';
 import { ChatViewFirstAskCard } from '../Chat/ChatViewFirstAskCard';
 import { forgetChatV2PaneIfClosed, usePaneChatV2Binding } from '../ChatV2/useChatV2';
 import BrowserPanel from '../Browser/BrowserPanel';
+import ChromeBrowserPanel from '../Browser/ChromeBrowserPanel';
 import EditorPanel from '../Editor/EditorPanel';
 import PreviewPanel from '../Preview/PreviewPanel';
 import CompanyBoardPanel from '../Company/CompanyBoardPanel';
@@ -902,6 +903,7 @@ export default function PaneComponent({ pane, workspace, isActive, isWorkspaceVi
   // the cluster is absent. Subscribe the same way SurfaceTabs does.
   const paneActionsSetting = useStore((s) => s.paneActionsVisible);
   const chatViewEnabled = useStore((s) => s.chatViewEnabled);
+  const browserBackend = useStore((s) => s.browserBackend);
   // Browser mirror (wmux web /app): no split/stash/zoom cluster or corner zoom.
   const readOnly = useStore((s) => s.readOnly);
   // #977 follow-up — width-based collapse. The cluster is fixed-width and
@@ -1915,9 +1917,21 @@ export function SplitSurfaceView({
       return <CompanyBoardPanel key={surface.id} workspaceId={workspaceId} isActive={drawn} visible={isWorkspaceVisible && !isZoomHidden} />;
     }
     if (surface.surfaceType === 'browser') {
+      if (browserBackend === 'chrome') {
+        return (
+          <ChromeBrowserPanel
+            key={surface.id + ':chrome'}
+            surfaceId={surface.id}
+            workspaceId={workspaceId}
+            initialUrl={surface.browserUrl || 'https://google.com'}
+            partition={surface.browserPartition || 'persist:wmux-default'}
+            onClose={() => onCloseSurface(surface.id)}
+          />
+        );
+      }
       return (
         <BrowserPanel
-          key={`${surface.id}:${surface.browserPartition || 'persist:wmux-default'}`}
+          key={surface.id + ':' + (surface.browserPartition || 'persist:wmux-default')}
           surfaceId={surface.id}
           workspaceId={workspaceId}
           initialUrl={surface.browserUrl || 'https://google.com'}
