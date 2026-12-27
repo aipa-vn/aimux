@@ -8,11 +8,12 @@ export const CHROME_BROWSER_IPC = {
   open: 'browser:chrome:open',
   status: 'browser:chrome:status',
   stop: 'browser:chrome:stop',
+  navigate: 'browser:chrome:navigate',
 } as const;
 
 type ChromeRegistryApi = Pick<
   ChromeLauncherRegistry,
-  'forWorkspace' | 'profileFor' | 'statusForWorkspace' | 'stopProfile'
+  'forWorkspace' | 'profileFor' | 'statusForWorkspace' | 'stopProfile' | 'ownerOfSurface'
 >;
 
 export interface ChromeBrowserIpcDeps {
@@ -57,6 +58,30 @@ export function registerChromeBrowserIpc(
       if (!verdict.valid) return { ok: false, error: verdict.reason ?? 'Navigation refused by browser policy' };
       const opened = await deps.chrome.forWorkspace(workspaceId).openTab(url, workspaceId);
       return { ok: true, ...opened };
+    }),
+  );
+
+  ipcMain.handle(
+    CHROME_BROWSER_IPC.navigate,
+    wrapHandler(CHROME_BROWSER_IPC.navigate, async (event: IpcMainInvokeEvent, payload: unknown) => {
+      if (!trusted(event)) return { ok: false, error: UNTRUSTED_SENDER_ERROR };
+      if (deps.backend() !== 'chrome') return { ok: false, error: 'Chrome backend is not selected' };
+      const p = (payload ?? {}) as Record<string, unknown>;
+      const surfaceId = typeof p.surfaceId === 'string' ? p.surfaceId : '';
+      const url = typeof p.url === 'string' ? p.url.trim() : '';
+      const workspaceId = checkedWorkspace(payload);
+      if (!surfaceId || !url || url.length > 8192 || workspaceId === null || workspaceId === undefined) {
+        return { ok: false, error: 'invalid payload' };
+      }
+      const verdict = await deps.validateNavigation(url);
+      if (!verdict.valid) return { ok: false, error: verdict.reason ?? 'Navigation refused by browser policy' };
+      const owner = deps.chrome.ownerOfSurface(surfaceId);
+      if (!owner || owner.workspaceId !== workspaceId || !owner.client.pageSession) {
+        return { ok: false, error: 'Chrome tab is not owned by this workspace or cannot be controlled' };
+      }
+      const page = await owner.client.pageSession(surfaceId);
+      await page.send('Page.navigate', { url });
+      return { ok: true, surfaceId, url };
     }),
   );
 
