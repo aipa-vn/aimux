@@ -81,12 +81,14 @@ export function clearClientIdentity(): void {
     scope.rpcIdentity.clientVersion = undefined;
     scope.rpcIdentity.workspaceToken = undefined;
     scope.rpcIdentity.callerPtyId = undefined;
+    scope.browserBridge = undefined;
     return;
   }
   CLIENT_NAME = undefined;
   CLIENT_VERSION = undefined;
   WORKSPACE_TOKEN = undefined;
   CALLER_PTY_ID = undefined;
+  BROWSER_BRIDGE_CONTEXT = undefined;
 }
 
 export function getClientIdentity(): { name?: string; version?: string } {
@@ -108,6 +110,7 @@ export function getClientIdentity(): { name?: string; version?: string } {
 // identity, so trailing RPCs after a transport closes cannot keep presenting a
 // claim on behalf of a caller that has gone.
 let WORKSPACE_TOKEN: string | undefined;
+let BROWSER_BRIDGE_CONTEXT: { workspaceId: string; surfaceId: string; previousWorkspaceToken?: string } | undefined;
 
 export function setWorkspaceToken(token: string | undefined): void {
   const trimmed = typeof token === 'string' ? token.trim() : '';
@@ -124,6 +127,26 @@ export function getWorkspaceToken(): string | undefined {
   const scope = scopeOrRefuse('the workspace claim');
   if (scope) return scope.rpcIdentity.workspaceToken;
   return WORKSPACE_TOKEN;
+}
+
+export interface BrowserBridgeContext {
+  readonly workspaceId: string;
+  readonly surfaceId: string;
+  readonly previousWorkspaceToken?: string;
+}
+
+export function setBrowserBridgeContext(value: BrowserBridgeContext | undefined): void {
+  const scope = scopeOrRefuse('the Browser Bridge target');
+  if (scope) {
+    scope.browserBridge = value;
+    return;
+  }
+  BROWSER_BRIDGE_CONTEXT = value;
+}
+
+export function getBrowserBridgeContext(): BrowserBridgeContext | undefined {
+  const scope = scopeOrRefuse('the Browser Bridge target');
+  return scope ? scope.browserBridge : BROWSER_BRIDGE_CONTEXT;
 }
 
 // The PTY this caller runs in, stamped on every envelope as `callerPtyId` so
