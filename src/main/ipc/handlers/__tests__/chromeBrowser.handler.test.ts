@@ -16,12 +16,13 @@ function setup(backend: 'builtin' | 'external' | 'chrome' = 'chrome') {
   }));
   const send = vi.fn(async () => ({ frameId: 'frame-1' }));
   const pageSession = vi.fn(async () => ({ send }));
+  const closeSurface = vi.fn(async () => true);
   const chrome = {
     forWorkspace: vi.fn(() => ({ openTab })),
     profileFor: vi.fn(() => 'default'),
     statusForWorkspace: vi.fn(async () => ({ profile: 'default', running: true, cdpPort: null, transport: 'pipe' })),
     stopProfile: vi.fn(async () => ({ ok: true, stopped: true })),
-    ownerOfSurface: vi.fn(() => ({ workspaceId: 'ws-1', profile: 'default', client: { pageSession } })),
+    ownerOfSurface: vi.fn(() => ({ workspaceId: 'ws-1', profile: 'default', client: { pageSession, closeSurface } })),
   };
   const validateNavigation = vi.fn(async (url: string) => ({
     valid: url.startsWith('http://localhost') || url.startsWith('https://'),
@@ -96,6 +97,25 @@ describe('dedicated Chrome browser IPC', () => {
       workspaceId: 'ws-1',
     })).resolves.toMatchObject({ ok: false });
     expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it('closes only a Chrome tab owned by the requested workspace', async () => {
+    const { call, trusted, chrome } = setup();
+    await expect(call(CHROME_BROWSER_IPC.close, trusted, {
+      surfaceId: 'chrome-surface-1',
+      workspaceId: 'ws-1',
+    })).resolves.toEqual({ ok: true, closed: true });
+    expect(chrome.ownerOfSurface).toHaveBeenCalledWith('chrome-surface-1');
+
+    chrome.ownerOfSurface.mockReturnValueOnce({
+      workspaceId: 'ws-other',
+      profile: 'default',
+      client: { closeSurface: vi.fn(async () => true) },
+    } as never);
+    await expect(call(CHROME_BROWSER_IPC.close, trusted, {
+      surfaceId: 'chrome-surface-1',
+      workspaceId: 'ws-1',
+    })).resolves.toMatchObject({ ok: false });
   });
 
   it('reports status without creating a launcher and exposes a stop action', async () => {
