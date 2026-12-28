@@ -6,6 +6,8 @@ import type { RpcMethod, RpcResponse } from '../shared/rpc';
 import { getPipeName, getAuthTokenPath, getTcpPortPath } from '../shared/constants';
 import { BROWSER_WORKER_ENV } from '../shared/botBrowser';
 import { getConnectionScope, scopeOrRefuse } from './connectionScope';
+import { clearBrowserBridgeContext } from './browserBridgeContext';
+export { getBrowserBridgeContext, setBrowserBridgeContext } from './browserBridgeContext';
 import { brokerStampFor } from './brokerStamp';
 import { LineFramer } from './lineFramer';
 
@@ -81,12 +83,14 @@ export function clearClientIdentity(): void {
     scope.rpcIdentity.clientVersion = undefined;
     scope.rpcIdentity.workspaceToken = undefined;
     scope.rpcIdentity.callerPtyId = undefined;
+    clearBrowserBridgeContext();
     return;
   }
   CLIENT_NAME = undefined;
   CLIENT_VERSION = undefined;
   WORKSPACE_TOKEN = undefined;
   CALLER_PTY_ID = undefined;
+  clearBrowserBridgeContext();
 }
 
 export function getClientIdentity(): { name?: string; version?: string } {

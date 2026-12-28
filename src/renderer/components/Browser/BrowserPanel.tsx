@@ -116,6 +116,47 @@ export default function BrowserPanel({ surfaceId, workspaceId, initialUrl, parti
   const [canGoForward, setCanGoForward] = useState(false);
   const [pageTitle, setPageTitle] = useState(() => t('browser.title'));
   const [isReady, setIsReady] = useState(false);
+  const [browserBridgeToken, setBrowserBridgeToken] = useState<string | null>(null);
+  const [browserBridgeError, setBrowserBridgeError] = useState<string | null>(null);
+
+  const toggleBrowserBridge = useCallback(async () => {
+    setBrowserBridgeError(null);
+    try {
+      if (browserBridgeToken) {
+        const response = await window.electronAPI.rpc.invoke('browser.bridge', {
+          action: 'revoke',
+          surfaceId,
+        }) as { ok?: boolean; error?: string };
+        if (response?.ok !== true) throw new Error(response?.error || 'wmux could not revoke the Browser Bridge grant.');
+        setBrowserBridgeToken(null);
+        return;
+      }
+      const response = await window.electronAPI.rpc.invoke('browser.bridge', {
+        action: 'create',
+        surfaceId,
+      }) as { ok?: boolean; result?: { token?: string }; error?: string };
+      if (response?.ok !== true || typeof response.result?.token !== 'string') {
+        throw new Error(response?.error || 'wmux could not create the Browser Bridge grant.');
+      }
+      const token = response.result.token;
+      setBrowserBridgeToken(token);
+      try { await navigator.clipboard.writeText(token); } catch { /* token remains visible for manual copy */ }
+    } catch (error) {
+      setBrowserBridgeError(error instanceof Error ? error.message : String(error));
+    }
+  }, [browserBridgeToken, surfaceId]);
+
+  // Closing/removing the browser panel revokes its share. Revoke also remains
+  // available explicitly while the panel is mounted.
+  useEffect(() => {
+    if (!browserBridgeToken) return;
+    return () => {
+      void window.electronAPI.rpc.invoke('browser.bridge', {
+        action: 'revoke',
+        surfaceId,
+      }).catch(() => undefined);
+    };
+  }, [browserBridgeToken, surfaceId]);
   // #517 slice C — memory relief: when main decides this guest has been
   // invisible long enough, the <webview> is unmounted entirely (destroying the
   // guest renderer process and freeing its memory) and a placeholder renders
@@ -697,7 +738,54 @@ export default function BrowserPanel({ surfaceId, workspaceId, initialUrl, parti
         >
           {pageTitle}
         </span>
+        {!isPrivate && (
+          <button
+            type="button"
+            data-browser-bridge-toggle
+            onClick={toggleBrowserBridge}
+            className="ml-auto shrink-0 rounded px-2 py-0.5 text-[11px]"
+            style={{
+              color: browserBridgeToken ? 'var(--accent-green)' : 'var(--text-sub)',
+              backgroundColor: 'var(--bg-surface)',
+              border: '1px solid var(--surface-hairline)',
+            }}
+            title={browserBridgeToken ? 'Revoke this tab share' : 'Copy a one-hour, one-tab Browser Bridge token'}
+          >
+            {browserBridgeToken ? 'Bridge on · Revoke' : 'Share tab'}
+          </button>
+        )}
       </div>
+      {browserBridgeToken && (
+        <div
+          data-browser-bridge-token
+          role="status"
+          className="flex items-center gap-2 px-3 py-1.5 shrink-0"
+          style={{ backgroundColor: 'var(--bg-surface)', borderBottom: '1px solid var(--surface-hairline)' }}
+        >
+          <span className="text-[11px] text-[var(--text-subtle)] shrink-0">Paste into Codex:</span>
+          <input
+            readOnly
+            value={browserBridgeToken}
+            aria-label="Browser Bridge token"
+            className="min-w-0 flex-1 rounded px-2 py-1 text-[11px] font-mono"
+            style={{ color: 'var(--text-main)', backgroundColor: 'var(--bg-base)', border: '1px solid var(--surface-hairline)' }}
+            onFocus={(event) => event.currentTarget.select()}
+          />
+          <button
+            type="button"
+            className="rounded px-2 py-1 text-[11px]"
+            style={{ backgroundColor: 'var(--bg-overlay)', color: 'var(--text-main)' }}
+            onClick={() => { void navigator.clipboard.writeText(browserBridgeToken).catch(() => undefined); }}
+          >
+            Copy
+          </button>
+        </div>
+      )}
+      {browserBridgeError && (
+        <div role="alert" data-browser-bridge-error className="px-3 py-1 text-[11px]" style={{ color: 'var(--accent-red)' }}>
+          {browserBridgeError}
+        </div>
+      )}
 
       {/* Toolbar */}
       <BrowserToolbar

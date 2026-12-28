@@ -27,6 +27,7 @@ import { isIdentityRunPty } from '../automation/runIdentity';
 import { WORKER_FENCE_REFUSED_RPC } from '../../shared/botWorkerGuard';
 import type { BrowserWorkerAnswer, BrowserWorkerCall } from '../browser-session/botBrowserAccess';
 import { redactStoredSecrets, redactStoredSecretsDeep } from '../factory/secretRedaction';
+import { browserBridgeRpcRefusal } from '../../shared/browserBridge';
 
 // Handlers receive a per-request context as an optional second argument.
 // Existing handlers `(params) => ...` keep compiling because the extra
@@ -595,8 +596,43 @@ export class RpcRouter {
             workspaceId: claim.workspaceId,
             ...(claim.ptyId && { ptyId: claim.ptyId }),
             ...(claim.browserOnly && { browserOnly: true as const }),
+            ...(claim.browserSurfaceId && { browserSurfaceId: claim.browserSurfaceId }),
           }
-          : { kind: 'stale' };
+          : { kind: 'stale', ...(claim.kind === 'stale' && claim.browserBridge && { browserBridge: true as const }) };
+    }
+
+    // A revoked, expired, or superseded Browser Bridge token remains
+    // browser-only in its failure state. Do not demote that caller to its
+    // normal plugin permissions; it must reconnect with a newly issued token.
+    if (ctx.workspaceClaim?.kind === 'stale' && ctx.workspaceClaim.browserBridge === true) {
+      return {
+        id: request.id,
+        ok: false,
+        error: 'Browser Bridge token is expired, revoked, or superseded. Ask the user to share the tab again and reconnect.',
+      };
+    }
+
+    // Browser Bridge claims grant one main-recorded tab, never an ordinary
+    // workspace. This gate precedes permission enforcement and every handler.
+    const bridgeSurfaceId =
+      ctx.workspaceClaim?.kind === 'bound' ? ctx.workspaceClaim.browserSurfaceId : undefined;
+    if (bridgeSurfaceId) {
+      const refusal = browserBridgeRpcRefusal(request.method, effectiveParams, bridgeSurfaceId);
+      if (refusal) {
+        return {
+          id: request.id,
+          ok: false,
+          error: `${request.method}: BROWSER_BRIDGE_SCOPE_REFUSED: ${refusal}`,
+        };
+      }
+      if (
+        request.method !== 'browser.tabs'
+        && request.method !== 'browser.bridge'
+        && request.method !== 'browser.cdp.info'
+        && request.method !== 'browser.navigationPolicy.get'
+      ) {
+        effectiveParams.surfaceId = bridgeSurfaceId;
+      }
     }
 
     // The calling MCP server's own terminal, for per-pane Chrome profiles.

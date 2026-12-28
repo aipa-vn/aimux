@@ -31,6 +31,8 @@ export const RENDERER_RPC_METHODS: readonly string[] = Object.freeze([
   // Agent tasks (AgentMentionPicker, FleetView TicketList).
   'a2a.task.send',
   'a2a.task.query',
+  // Human operator creates/revokes a one-tab Browser Bridge grant.
+  'browser.bridge',
   // Bots (preload factoryBotCall, routine list, the owner's routine controls).
   'bot.wake',
   'bot.park',

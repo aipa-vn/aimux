@@ -28,6 +28,7 @@ import {
   type BrowserToolDeps,
 } from '../browserScope';
 import { resolveRef } from '../snapshot';
+import { getBrowserBridgeContext } from '../../browserBridgeContext';
 import { describeToolError } from '../toolError';
 import { recordAction } from '../../browser-replay/actionRing';
 import { uploadFilesPlaceholder } from '../../../shared/browserReplay/actionTrace';
@@ -748,6 +749,18 @@ async function uploadThroughMain(
  *  - browser_wait_for_download  — wait for a download event
  *  - browser_dialog             — pre-register a dialog accept/dismiss handler
  */
+function browserBridgeFileRefusal() {
+  return getBrowserBridgeContext()
+    ? {
+        content: [{
+          type: 'text' as const,
+          text: 'This local file operation is unavailable through Browser Bridge. The shared tab grant does not include upload or download access to the host file system.',
+        }],
+        isError: true as const,
+      }
+    : null;
+}
+
 export function registerFileTools(server: McpServer, deps: BrowserToolDeps): void {
   const engine = PlaywrightEngine.getInstance();
 
@@ -759,6 +772,8 @@ export function registerFileTools(server: McpServer, deps: BrowserToolDeps): voi
     'Upload files to a file input, by default the page\'s first one — pass selector to pick another. Paths MUST live under the uploads root (~/.wmux/uploads/, instance suffix applied); anything else is rejected so a malicious page cannot exfiltrate credentials or SSH keys. Size is not a limit: the browser opens the path itself, except on the Chrome backend, where a ref instead of a selector takes a slower path that cannot carry more than 50MB. Only a real <input type=file> is supported; a drop-zone-only uploader fails with "No file input element found". On the built-in browser, selectors are CSS and refs and selectors reach the top document only; a ref from inside an iframe is refused.' + EFFECT_TRAILER_NOTE,
     BROWSER_FILE_UPLOAD_SHAPE,
     async ({ paths, selector, ref, timeout, surfaceId }) => leasedMutation(deps, surfaceId, async (scope, effect) => {
+      const bridgeRefusal = browserBridgeFileRefusal();
+      if (bridgeRefusal) return bridgeRefusal;
       try {
         const resolvedSelector = selector ?? DEFAULT_FILE_INPUT_SELECTOR;
         let page: Page | null = null;
@@ -856,6 +871,8 @@ export function registerFileTools(server: McpServer, deps: BrowserToolDeps): voi
     'Click an element by ref and capture the resulting download. Returns the saved path plus the name and URL the browser had for it. timeout bounds the wait for the download to START, not to finish — a download that begins in time then runs for minutes still completes (measured: a 60s transfer succeeds under the 30s default). If the click navigates instead of downloading, which is what Chrome does with a cross-origin "download" link, the tab is put back where it was and the error says so. The user may be asked to allow the download.' + EFFECT_TRAILER_NOTE,
     BROWSER_DOWNLOAD_SHAPE,
     async ({ ref, filename, timeout, surfaceId }) => leasedMutation(deps, surfaceId, async (scope, effect) => {
+      const bridgeRefusal = browserBridgeFileRefusal();
+      if (bridgeRefusal) return bridgeRefusal;
       // Captured before the click so a stray navigation has somewhere to go
       // back to. Read outside the try: the catch needs it too.
       let originalUrl = '';
@@ -998,6 +1015,8 @@ export function registerFileTools(server: McpServer, deps: BrowserToolDeps): voi
     'Wait for a download event, optionally matching a filename. The user may be asked to allow it.',
     BROWSER_WAIT_FOR_DOWNLOAD_SHAPE,
     async ({ filename, timeout, surfaceId }) => withAutomationLease(deps, surfaceId, async (scope) => {
+      const bridgeRefusal = browserBridgeFileRefusal();
+      if (bridgeRefusal) return bridgeRefusal;
       const resolvedTimeout = timeout ?? 30000;
 
       try {

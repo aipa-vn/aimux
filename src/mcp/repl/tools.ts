@@ -34,6 +34,7 @@ import {
 } from './replRegistry';
 import type { ReplBrowserBinding, ReplEvalOutcome } from './ReplSession';
 import { fromAgentPath, toAgentPath } from '../wslPaths';
+import { getBrowserBridgeContext } from '../browserBridgeContext';
 
 export const DEFAULT_TIMEOUT_MS = 30_000;
 export const MIN_TIMEOUT_MS = 100;
@@ -327,6 +328,9 @@ export function createReplToolCatalog(
     strictInput: true,
     profiles: ['full', 'core'],
     invoke: ({ session }) => {
+      if (getBrowserBridgeContext()) {
+        return text('repl_reset is unavailable through Browser Bridge. Disconnect the shared tab first.', true);
+      }
       const name = session ?? DEFAULT_SESSION_NAME;
       if (!isValidSessionName(name)) {
         return text(`Invalid session name "${name}".`, true);
@@ -347,6 +351,9 @@ export function createReplToolCatalog(
     strictInput: true,
     profiles: ['full', 'core'],
     invoke: () => {
+      if (getBrowserBridgeContext()) {
+        return text('repl_sessions is unavailable through Browser Bridge. Disconnect the shared tab first.', true);
+      }
       const sessions = getReplRegistry().list();
       const header =
         `REPL sessions are scoped to this MCP connection, capped at ${MAX_SESSIONS_PER_CONNECTION}, ` +
