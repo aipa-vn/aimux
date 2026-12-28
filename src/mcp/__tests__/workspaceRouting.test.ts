@@ -238,7 +238,8 @@ describe('MCP workspace routing (source-level invariants)', () => {
     const codeGate = src.slice(codeGateStart, codeGateStart + 500);
     expect(codeGate).toContain('getBrowserBridgeContext()');
     expect(codeGate).toContain('return Promise.reject(new Error(');
-    expect(codeGate).toContain('return assertCodeToolAllowed(browserToolDeps, tool);');    expect(src).toMatch(
+    expect(codeGate).toContain('return assertCodeToolAllowed(browserToolDeps, tool);');
+    expect(src).toMatch(
       /registerReplTools\(\s*server\s*,\s*MCP_CATALOG_OPTIONS\s*,\s*codeToolGate\s*,\s*browserTools\s*\)/,
     );
     for (const name of [
