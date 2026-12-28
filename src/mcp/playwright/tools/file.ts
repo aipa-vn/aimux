@@ -28,7 +28,7 @@ import {
   type BrowserToolDeps,
 } from '../browserScope';
 import { resolveRef } from '../snapshot';
-import { getBrowserBridgeContext } from '../../wmux-client';
+import { getBrowserBridgeContext } from '../../browserBridgeContext';
 import { describeToolError } from '../toolError';
 import { recordAction } from '../../browser-replay/actionRing';
 import { uploadFilesPlaceholder } from '../../../shared/browserReplay/actionTrace';
