@@ -1,5 +1,6 @@
 import type { RpcMethod } from '../../shared/rpc';
-import { getBrowserBridgeContext, sendRpc } from '../wmux-client';
+import { sendRpc } from '../wmux-client';
+import { getBrowserBridgeContext } from '../browserBridgeContext';
 import { isAgentWindowScopeError } from '../../shared/liveWriteScope';
 import { browserCallRefusal } from './paneProfileRefusal';
 import type { BrowserPolicyAuthorization } from '../../shared/browserPolicy';
