@@ -991,6 +991,7 @@ export const ALL_RPC_METHODS = [
   'deck.resolveCommanderWorkspace',
   'deck.state.prune',
   'browser.tabs',
+  'browser.bridge',
   'browser.open',
   'browser.surface.adopt',
   'browser.navigate',
