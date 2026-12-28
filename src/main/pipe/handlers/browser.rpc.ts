@@ -3692,13 +3692,10 @@ export function registerBrowserRpc(
 
     if (ctx?.operator !== true) throw new Error('browser.bridge: only the wmux operator UI may share a tab.');
     if (backend() !== 'builtin') throw new Error('browser.bridge: currently available for the Built-in browser backend only.');
-    const workspaceId = webviewCdpManager.workspaceOfTab(surfaceId);
-    if (!workspaceId) throw new Error('browser.bridge: the tab is no longer registered in a workspace.');
-    const target =
-      webviewCdpManager.getTarget(surfaceId, workspaceId)
-      ?? await webviewCdpManager.ensureAwake(surfaceId, workspaceId);
-    if (!target || target.surfaceId !== surfaceId || target.workspaceId !== workspaceId || target.botId) {
-      throw new Error('browser.bridge: the selected tab is not an available user browser surface.');
+    const target = webviewCdpManager.getTarget(surfaceId);
+    const workspaceId = target?.workspaceId;
+    if (!target || !workspaceId || target.surfaceId !== surfaceId || target.botId) {
+      throw new Error('browser.bridge: the selected tab must be a live, registered Built-in user browser surface.');
     }
     const held = agentControl?.refusal(surfaceId, 'browser.bridge');
     if (held) throw new Error(`browser.bridge: ${held.message}`);
