@@ -1825,7 +1825,7 @@ registerReplayTools(browserServer, browserToolDeps, MCP_CATALOG_OPTIONS);
 // main has not answered that the pane is unprotected.
 const codeToolGate = (tool: string) => {
   if (getBrowserBridgeContext()) {
-    throw new Error(`${tool} is unavailable through Browser Bridge. Use the individual browser_* tools, which remain scoped to the shared tab.`);
+    throw new Error(`${tool} is unavailable while Browser Bridge is connected.`);
   }
   return assertCodeToolAllowed(browserToolDeps, tool);
 };
