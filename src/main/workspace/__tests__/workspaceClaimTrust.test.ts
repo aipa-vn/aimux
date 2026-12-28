@@ -72,7 +72,7 @@ describe('workspaceClaimTrust — Browser Bridge', () => {
   it('re-issuing a surface token invalidates its previous token', () => {
     const first = mintBrowserSurfaceClaimToken('ws-1', 'surface-1');
     const second = mintBrowserSurfaceClaimToken('ws-1', 'surface-1');
-    expect(lookupWorkspaceClaim(first)).toEqual({ kind: 'stale' });
+    expect(lookupWorkspaceClaim(first)).toEqual({ kind: 'stale', browserBridge: true });
     expect(lookupWorkspaceClaim(second)).toMatchObject({ kind: 'bound', browserSurfaceId: 'surface-1' });
   });
 
@@ -81,14 +81,14 @@ describe('workspaceClaimTrust — Browser Bridge', () => {
     __resetWorkspaceClaimTrustForTesting(() => clock);
     const token = mintBrowserSurfaceClaimToken('ws-1', 'surface-1');
     clock += BROWSER_SURFACE_CLAIM_TTL_MS;
-    expect(lookupWorkspaceClaim(token)).toEqual({ kind: 'stale' });
+    expect(lookupWorkspaceClaim(token)).toEqual({ kind: 'stale', browserBridge: true });
   });
 
   it('revokes one surface without revoking a different surface', () => {
     const shared = mintBrowserSurfaceClaimToken('ws-1', 'surface-1');
     const other = mintBrowserSurfaceClaimToken('ws-1', 'surface-2');
     expect(revokeBrowserSurfaceClaimTokensFor('surface-1')).toBe(1);
-    expect(lookupWorkspaceClaim(shared)).toEqual({ kind: 'stale' });
+    expect(lookupWorkspaceClaim(shared)).toEqual({ kind: 'stale', browserBridge: true });
     expect(lookupWorkspaceClaim(other)).toMatchObject({ kind: 'bound', browserSurfaceId: 'surface-2' });
   });
 });
