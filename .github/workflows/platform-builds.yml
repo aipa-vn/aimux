@@ -31,6 +31,15 @@ on:
       - native/computer-use-macos/check-signature.sh
       - native/computer-use-windows/build.mjs
       - src/main/browser-session/**
+      - src/main/pipe/RpcRouter.ts
+      - src/main/pipe/handlers/browser.rpc.ts
+      - src/main/workspace/workspaceClaimTrust.ts
+      - src/mcp/**
+      - src/shared/browserBridge.ts
+      - src/shared/rpc.ts
+      - src/shared/__tests__/browserBridge.test.ts
+      - src/main/workspace/__tests__/workspaceClaimTrust.test.ts
+      - src/main/browser-session/__tests__/CdpPipeMux.test.ts
       - src/main/ipc/handlers/chromeBrowser.handler.ts
       - src/main/ipc/handlers/__tests__/chromeBrowser.handler.test.ts
       - src/preload/preload.ts

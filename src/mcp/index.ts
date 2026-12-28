@@ -3,6 +3,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import {
   getClientIdentity,
+  getWorkspaceToken,
   runWithCallerPtyIdSource,
   runWithWorkspaceTokenSource,
   runWithStaleIdentityHandler,
@@ -23,6 +24,8 @@ import { installBotTools, pinToolName } from './toolModules';
 // The factory's bot tool modules register themselves on import.
 import './botModules';
 import { isErrorShapedResult, type RpcMethod } from '../shared/rpc';
+import { BROWSER_SURFACE_CLAIM_PREFIX } from '../shared/browserBridge';
+import { clearBrowserBridgeContext, getBrowserBridgeContext, setBrowserBridgeContext, setBrowserBridgeDisconnectHandler } from './browserBridgeContext';
 import { EXECUTE_SEND_CLIENT_TIMEOUT_MS } from '../shared/executeApprovalBounds';
 import { A2A_PASTE_CLIENT_TIMEOUT_MS, NEW_TASK_SEND_CLIENT_TIMEOUT_MS } from '../shared/freshContext';
 import { MCP_WRITE_DEADLINE_MS } from '../shared/terminalWriteBudget';
@@ -35,6 +38,11 @@ import {
 import { resolveTerminalRoute, resolveCommanderRoute, type PidMapLookup } from './terminalRouting';
 import { classifyWorkspaceListResult, type WorkspaceLiveness } from './workspaceIdentity';
 import { PlaywrightEngine } from './playwright/PlaywrightEngine';
+
+setBrowserBridgeDisconnectHandler((bridge) => {
+  void PlaywrightEngine.getInstance().disconnect().catch(() => undefined);
+  void sendRpc('browser.bridge', { action: 'revoke', surfaceId: bridge.surfaceId }).catch(() => undefined);
+});
 import { getOpenerKey, noteOpenedSurface } from './playwright/surfaceRouting';
 import { describeGuardedLoad, openWithDownloadGuard, registerNavigationTools } from './playwright/tools/navigation';
 import { paneProfileRefusal } from './playwright/paneProfileRefusal';
@@ -1490,6 +1498,8 @@ async function refuseUnattributedRemoteTaskCall(
  * guessed id could only turn into a refusal.
  */
 async function requireBrowserWorkspaceId(opts: { claim?: boolean } = {}): Promise<string> {
+  const bridge = getBrowserBridgeContext();
+  if (bridge) return bridge.workspaceId;
   if (codexCallScope.getStore()?.mode === 'thread') return requireWorkspaceId();
   // Windows skips the parent inspection for a threadless call (decideCodexMode),
   // so a browser call does it here: a shared server without thread attribution
@@ -1662,6 +1672,53 @@ async function resolveTerminalRouteBound(explicitPtyId?: string, explicitSurface
 // === Browser tools (RPC-based: surface management stays in main process) ===
 
 server.tool(
+  'browser_bridge_connect',
+  'Connect this MCP session to one user-shared Managed Chrome tab. The grant is single-tab and expires after one hour.',
+  { token: z.string().min(40).max(180) },
+  async ({ token }) => {
+    if (getBrowserBridgeContext()) throw new Error('This MCP connection already has a Browser Bridge tab. Disconnect it first.');
+    if (!token.startsWith(BROWSER_SURFACE_CLAIM_PREFIX)) throw new Error('This is not a WMUX Browser Bridge token.');
+    const previousWorkspaceToken = getWorkspaceToken();
+    setWorkspaceToken(token);
+    try {
+      const info = await sendRpc('browser.cdp.info') as {
+        workspaceBackend?: string; piped?: boolean; relay?: unknown;
+        targets?: Array<{ surfaceId?: string; targetId?: string; workspaceId?: string }>;
+      };
+      const target = info.targets?.[0];
+      if (info.workspaceBackend !== 'chrome' || info.piped !== true || !target?.surfaceId || !target.targetId || !target.workspaceId || info.targets?.length !== 1 || !info.relay) {
+        throw new Error('The grant is not available on a running Managed Chrome pipe, or the shared tab is no longer present.');
+      }
+      setBrowserBridgeContext({ workspaceId: target.workspaceId, surfaceId: target.surfaceId, previousWorkspaceToken });
+      await PlaywrightEngine.getInstance().ensureConnected(target.workspaceId);
+      return { content: [{ type: 'text' as const, text: `Connected to shared Managed Chrome tab ${target.surfaceId}. Browser tools are restricted to this tab; the grant expires in one hour.` }] };
+    } catch (error) {
+      await PlaywrightEngine.getInstance().disconnect().catch(() => undefined);
+      setWorkspaceToken(previousWorkspaceToken);
+      clearBrowserBridgeContext();
+      throw error;
+    }
+  },
+);
+
+server.tool(
+  'browser_bridge_disconnect',
+  'Disconnect this MCP session from its shared Managed Chrome tab and revoke the tab grant.',
+  {},
+  async () => {
+    const bridge = getBrowserBridgeContext();
+    if (!bridge) return { content: [{ type: 'text' as const, text: 'No Browser Bridge tab is connected.' }] };
+    try { await sendRpc('browser.bridge', { action: 'revoke', surfaceId: bridge.surfaceId }); }
+    finally {
+      await PlaywrightEngine.getInstance().disconnect().catch(() => undefined);
+      clearBrowserBridgeContext(false);
+      setWorkspaceToken(bridge.previousWorkspaceToken);
+    }
+    return { content: [{ type: 'text' as const, text: 'Browser Bridge disconnected and relay sessions revoked.' }] };
+  },
+);
+
+server.tool(
   'browser_open',
   'Open a browser panel in the active pane when no browser surface exists yet. The opened surface becomes the default target for browser tools you call without a surfaceId. A surface another agent opened is never reused — you get your own.',
   BROWSER_OPEN_SHAPE,
@@ -1754,7 +1811,12 @@ registerReplayTools(browserServer, browserToolDeps, MCP_CATALOG_OPTIONS);
 // browser_repl and repl_run run caller-supplied code in this process, outside
 // the per-operation browser checks: refused on a protected pane, and wherever
 // main has not answered that the pane is unprotected.
-const codeToolGate = (tool: string) => assertCodeToolAllowed(browserToolDeps, tool);
+const codeToolGate = (tool: string) => {
+  if (getBrowserBridgeContext()) {
+    return Promise.reject(new Error(`${tool} is unavailable while this connection is restricted to a shared Browser Bridge tab.`));
+  }
+  return assertCodeToolAllowed(browserToolDeps, tool);
+};
 registerBrowserReplTool(server, browserTools, MCP_CATALOG_OPTIONS, codeToolGate);
 
 // The engine's auto-open (getPage Strategy 4) issues browser.open outside any

@@ -51,6 +51,7 @@ beforeEach(() => {
   };
   (window as unknown as { electronAPI: Record<string, unknown> }).electronAPI = {
     browser: { chrome: chromeApi },
+    rpc: { invoke: vi.fn(async (_method: string, _params: Record<string, unknown>) => ({ ok: true, token: 'wmux-browser-bridge:test-token' })) },
   };
 });
 
@@ -71,6 +72,51 @@ describe('ChromeBrowserPanel — native Chrome surface', () => {
     expect(container.querySelector('webview')).toBeNull();
     expect(container.querySelector('[data-managed-chrome-panel]')).not.toBeNull();
     expect(container.querySelector('[data-chrome-runtime-status]')?.textContent).toContain('Running');
+  });
+
+  it('shares the current Managed Chrome tab and exposes a copyable bearer token', async () => {
+    mount();
+    await flushEffects();
+    const share = container.querySelector<HTMLButtonElement>('[data-chrome-share]');
+    expect(share).not.toBeNull();
+    await act(async () => {
+      share?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    const api = (window as unknown as { electronAPI: { rpc: { invoke: ReturnType<typeof vi.fn> } } }).electronAPI;
+    expect(api.rpc.invoke).toHaveBeenCalledWith('browser.bridge', {
+      action: 'create',
+      workspaceId: 'workspace-1',
+      surfaceId: 'chrome-tab-1',
+    });
+    expect(container.querySelector<HTMLInputElement>('[aria-label="Browser Bridge token"]')?.value).toBe('wmux-browser-bridge:test-token');
+    expect(container.querySelector('[data-chrome-revoke-share]')).not.toBeNull();
+  });
+
+  it('revokes the shared tab grant from the same surface even if the active tab changed', async () => {
+    mount();
+    await flushEffects();
+    const share = container.querySelector<HTMLButtonElement>('[data-chrome-share]');
+    await act(async () => {
+      share?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    const revoke = container.querySelector<HTMLButtonElement>('[data-chrome-revoke-share]');
+    expect(revoke).not.toBeNull();
+    await act(async () => {
+      revoke?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    const api = (window as unknown as { electronAPI: { rpc: { invoke: ReturnType<typeof vi.fn> } } }).electronAPI;
+    expect(api.rpc.invoke).toHaveBeenLastCalledWith('browser.bridge', {
+      action: 'revoke',
+      workspaceId: 'workspace-1',
+      surfaceId: 'chrome-tab-1',
+    });
+    expect(container.querySelector('[data-chrome-revoke-share]')).toBeNull();
   });
 
   it('routes pane navigation through the owned CDP tab instead of creating a second one', async () => {

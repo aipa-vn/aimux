@@ -26,7 +26,7 @@ returns `EPERM`. Wire framing: newline-delimited JSON, one object per line.
 
 ## RPC methods
 
-Total: **348** methods (`ALL_RPC_METHODS` in
+Total: **349** methods (`ALL_RPC_METHODS` in
 `src/shared/rpc.ts`). Capability and risk class are read from
 `src/main/mcp/methodCapabilityMap.ts`:
 
@@ -129,6 +129,7 @@ Total: **348** methods (`ALL_RPC_METHODS` in
 | Method | Capability | Risk class |
 |---|---|---|
 | `browser.tabs` | `wmux.internal` |  |
+| `browser.bridge` | `wmux.internal` |  |
 | `browser.open` | `browser.navigate` | `browser` |
 | `browser.surface.adopt` | `wmux.internal` |  |
 | `browser.navigate` | `browser.navigate` | `browser` |

@@ -57,6 +57,9 @@ export default function ChromeBrowserPanel({
   const [status, setStatus] = useState<ChromeStatus | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [bridgeToken, setBridgeToken] = useState<string | null>(null);
+  const [bridgeSurfaceId, setBridgeSurfaceId] = useState<string | null>(null);
+  const [bridgeBusy, setBridgeBusy] = useState(false);
   const chromeSurfaceId = useRef<string | null>(null);
   const autoOpened = useRef(false);
   const isPrivate = isPrivateBrowserPartition(partition);
@@ -149,6 +152,11 @@ export default function ChromeBrowserPanel({
   const close = async () => {
     const surfaceIdToClose = chromeSurfaceId.current;
     try {
+      if (bridgeSurfaceId && bridgeToken) {
+        await window.electronAPI.rpc.invoke('browser.bridge', { action: 'revoke', workspaceId, surfaceId: bridgeSurfaceId });
+        setBridgeToken(null);
+        setBridgeSurfaceId(null);
+      }
       if (api && surfaceIdToClose) await api.closeTab(surfaceIdToClose, workspaceId);
     } catch {
       // Closing the pane must remain possible even if Chrome has already exited.
@@ -158,11 +166,62 @@ export default function ChromeBrowserPanel({
     }
   };
 
+  const shareCurrentTab = async () => {
+    const sharedSurfaceId = chromeSurfaceId.current;
+    if (!sharedSurfaceId) {
+      setError('Open a Managed Chrome tab in this pane before sharing it.');
+      return;
+    }
+    setBridgeBusy(true);
+    setError(null);
+    try {
+      const result = await window.electronAPI.rpc.invoke('browser.bridge', {
+        action: 'create',
+        workspaceId,
+        surfaceId: sharedSurfaceId,
+      }) as { ok?: boolean; token?: string; error?: string };
+      if (!result?.ok || !result.token) throw new Error(result?.error ?? 'Could not share this Managed Chrome tab.');
+      setBridgeToken(result.token);
+      setBridgeSurfaceId(sharedSurfaceId);
+      try { await navigator.clipboard.writeText(result.token); } catch { /* token remains visible for manual copy */ }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBridgeBusy(false);
+    }
+  };
+
+  const revokeSharedTab = async () => {
+    const sharedSurfaceId = bridgeSurfaceId;
+    if (!sharedSurfaceId) { setBridgeToken(null); setBridgeSurfaceId(null); return; }
+    setBridgeBusy(true);
+    setError(null);
+    try {
+      const result = await window.electronAPI.rpc.invoke('browser.bridge', {
+        action: 'revoke',
+        workspaceId,
+        surfaceId: sharedSurfaceId,
+      }) as { ok?: boolean; error?: string };
+      if (result?.ok === false) throw new Error(result.error ?? 'Could not revoke the Browser Bridge grant.');
+      setBridgeToken(null);
+      setBridgeSurfaceId(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBridgeBusy(false);
+    }
+  };
+
   const stop = async () => {
     if (!api || !status?.running || status.liveAttach) return;
     setBusy(true);
     setError(null);
     try {
+      if (bridgeToken && bridgeSurfaceId) {
+        await window.electronAPI.rpc.invoke('browser.bridge', { action: 'revoke', workspaceId, surfaceId: bridgeSurfaceId });
+        setBridgeToken(null);
+        setBridgeSurfaceId(null);
+      }
       const result = await api.stop(workspaceId);
       if (!result.ok) {
         setError(result.error ?? 'Chrome could not be stopped.');
@@ -244,6 +303,38 @@ export default function ChromeBrowserPanel({
           >
             Open in new Chrome tab
           </button>
+          <button
+            type="button"
+            data-chrome-share
+            disabled={busy || bridgeBusy || !chromeSurfaceId.current}
+            onClick={() => void shareCurrentTab()}
+            className="rounded-md border px-3 py-1.5 text-xs disabled:opacity-50"
+            style={{ borderColor: 'var(--border)', color: 'var(--text-main)' }}
+          >
+            Share tab with AI
+          </button>
+          {bridgeToken && (
+            <>
+              <input
+                aria-label="Browser Bridge token"
+                readOnly
+                value={bridgeToken}
+                onFocus={(event) => event.currentTarget.select()}
+                className="min-w-0 flex-1 rounded-md px-2 py-1 text-xs"
+                style={{ backgroundColor: 'var(--bg-surface)', color: 'var(--text-main)', border: '1px solid var(--border)' }}
+              />
+              <button
+                type="button"
+                data-chrome-revoke-share
+                disabled={bridgeBusy}
+                onClick={() => void revokeSharedTab()}
+                className="rounded-md border px-3 py-1.5 text-xs disabled:opacity-50"
+                style={{ borderColor: 'var(--border)', color: 'var(--text-main)' }}
+              >
+                Revoke share
+              </button>
+            </>
+          )}
           <button
             type="button"
             data-chrome-refresh-status

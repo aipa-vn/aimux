@@ -2,7 +2,7 @@
 // the one owner of its session or command id, or nowhere. A client addresses
 // only its own sessions, whatever shape a forged id takes.
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { CdpPipeMux, MUX_ID_BASE, cdpPipeCounters, resetCdpPipeCounters, type ClientRef } from '../CdpPipeMux';
+import { CdpPipeMux, MUX_ID_BASE, cdpPipeCounters, resetCdpPipeCounters, type CallerIdentity, type ClientRef } from '../CdpPipeMux';
 import { FakeBrowser } from './fakePipeBrowser';
 
 function setup(opts: ConstructorParameters<typeof CdpPipeMux>[2] = {}) {
@@ -12,11 +12,11 @@ function setup(opts: ConstructorParameters<typeof CdpPipeMux>[2] = {}) {
 }
 
 /** An external client and everything it receives, parsed. */
-function external(mux: CdpPipeMux, label = 'ext') {
+function external(mux: CdpPipeMux, label = 'ext', identity?: CallerIdentity) {
   const inbox: Array<Record<string, unknown>> = [];
   const raw: string[] = [];
   let gone: string | null = null;
-  const client = mux.attachExternal(label, (text) => { raw.push(text); inbox.push(JSON.parse(text) as Record<string, unknown>); }, (r) => { gone = r; });
+  const client = mux.attachExternal(label, (text) => { raw.push(text); inbox.push(JSON.parse(text) as Record<string, unknown>); }, (r) => { gone = r; }, { identity });
   let nextId = 0;
   const send = (method: string, params: Record<string, unknown> = {}, sessionId?: string) => {
     const id = ++nextId;
@@ -33,6 +33,36 @@ function external(mux: CdpPipeMux, label = 'ext') {
 const tick = () => new Promise((r) => setTimeout(r, 10));
 
 afterEach(() => resetCdpPipeCounters());
+
+describe('CdpPipeMux: single-tab Browser Bridge', () => {
+  it('shows and attaches only the main-attested page target on the CDP pipe', async () => {
+    const { browser, mux } = setup();
+    browser.targets.push(
+      { targetId: 'shared-page', title: 'Shared', url: 'https://shared.example/' },
+      { targetId: 'sibling-page', title: 'Sibling', url: 'https://sibling.example/' },
+    );
+    const identity: CallerIdentity = {
+      lane: 'engine',
+      workspaceId: 'ws-bridge',
+      profile: 'default',
+      browserSurfaceId: 'chrome-surface-1',
+      surfaceTargetId: 'shared-page',
+    };
+    const bridge = external(mux, 'bridge', identity);
+    const targets = await bridge.replyTo(bridge.send('Target.getTargets'));
+    expect((targets.result?.targetInfos as Array<{ targetId: string }>).map((target) => target.targetId)).toEqual(['shared-page']);
+
+    const page = await bridge.replyTo(bridge.send('Target.attachToTarget', { targetId: 'shared-page', flatten: true }));
+    const childSession = page.result?.sessionId as string;
+    expect(childSession).toBeTruthy();
+    expect((await bridge.replyTo(bridge.send('Runtime.evaluate', { expression: 'document.title' }, childSession))).result).toBeDefined();
+
+    expect((await bridge.replyTo(bridge.send('Target.attachToTarget', { targetId: 'sibling-page', flatten: true }))).error?.code).toBe(-32001);
+    expect((await bridge.replyTo(bridge.send('Target.createTarget', { url: 'about:blank' }))).error?.code).toBe(-32000);
+    mux.close();
+    expect(browser.received.some((command) => command.method === 'Target.createTarget')).toBe(false);
+  });
+});
 
 describe('CdpPipeMux: routing', () => {
   it('opens a browser session per client, remaps ids both ways, and hides the browser session from the client', async () => {

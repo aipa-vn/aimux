@@ -48,6 +48,7 @@ export const RENDERER_RPC_METHODS: readonly string[] = Object.freeze([
   // Access requests (preload factory.access; the Bots access card).
   'access.list',
   'access.decide',
+  'browser.bridge',
 ]);
 
 const allowed: ReadonlySet<string> = new Set(RENDERER_RPC_METHODS);

@@ -62,12 +62,13 @@
 
 import { randomUUID } from 'node:crypto';
 import { getWorkspaceMirror } from './WorkspaceMirror';
+import { BROWSER_SURFACE_CLAIM_PREFIX } from '../../shared/browserBridge';
 
 /**
  * token -> the workspace the claim binds its holder to, the pane it was minted
  * for (pane claims only), and when it was issued.
  */
-const live = new Map<string, { workspaceId: string; ptyId?: string; mintedAt: number; browserOnly?: true }>();
+const live = new Map<string, { workspaceId: string; ptyId?: string; mintedAt: number; browserOnly?: true; browserSurfaceId?: string; expiresAt?: number }>();
 
 /**
  * Grace window before `reconcileWorkspaceClaims` may retire a young token.
@@ -88,6 +89,9 @@ const RECONCILE_GRACE_MS = 60_000;
  * without bound. Oldest first — a claim's usefulness ends with its workspace.
  */
 const MAX_LIVE_CLAIMS = 512;
+
+/** Browser Bridge bearer grants expire even while a CDP socket is connected. */
+export const BROWSER_SURFACE_CLAIM_TTL_MS = 60 * 60_000;
 
 /** Injectable for deterministic tests. */
 let now: () => number = Date.now;
@@ -162,9 +166,11 @@ export type WorkspaceClaimLookup =
     ptyId?: string;
     /** A scheduled run's claim: its holder may make browser calls only (RpcRouter). */
     browserOnly?: true;
+    browserSurfaceId?: string;
+    bridgeExpiresAt?: number;
   }
-  /** A token was presented but is unknown, revoked, or its workspace is gone. */
-  | { kind: 'stale' };
+  /** A token was presented but is unknown, revoked, expired or its workspace is gone. */
+  | { kind: 'stale'; browserBridge?: true };
 
 /**
  * Mint a token bound to `workspaceId`, or `null` when there is no workspace to
@@ -184,6 +190,36 @@ export function mintWorkspaceClaimToken(workspaceId: unknown): string | null {
     if (!oldest.done) dropClaim(oldest.value);
   }
   return token;
+}
+
+/**
+ * Mint a one-hour bearer claim for one user-approved Managed Chrome tab.
+ * A new grant replaces every earlier grant for that stable surface id.
+ */
+export function mintBrowserSurfaceClaimToken(workspaceId: unknown, surfaceId: unknown): string | null {
+  if (typeof workspaceId !== 'string' || typeof surfaceId !== 'string') return null;
+  const ws = workspaceId.trim();
+  const surface = surfaceId.trim();
+  if (!ws || !surface || surface.length > 160) return null;
+  revokeBrowserSurfaceClaimTokensFor(surface);
+  const mintedAt = now();
+  const token = `${BROWSER_SURFACE_CLAIM_PREFIX}${randomUUID()}${randomUUID()}`;
+  live.set(token, { workspaceId: ws, mintedAt, browserOnly: true, browserSurfaceId: surface, expiresAt: mintedAt + BROWSER_SURFACE_CLAIM_TTL_MS });
+  if (live.size > MAX_LIVE_CLAIMS) {
+    const oldest = live.keys().next();
+    if (!oldest.done) dropClaim(oldest.value);
+  }
+  return token;
+}
+
+/** Revoke every Browser Bridge token tied to one stable WMUX surface id. */
+export function revokeBrowserSurfaceClaimTokensFor(surfaceId: unknown): number {
+  if (typeof surfaceId !== 'string' || !surfaceId) return 0;
+  let count = 0;
+  for (const [token, entry] of live) {
+    if (entry.browserSurfaceId === surfaceId) { dropClaim(token); count++; }
+  }
+  return count;
 }
 
 /**
@@ -357,17 +393,20 @@ export function lookupWorkspaceClaim(token: unknown): WorkspaceClaimLookup {
   // and that does not resolve, i.e. `stale`. See `WorkspaceClaimLookup`.
   if (token === undefined) return { kind: 'unclaimed' };
   if (typeof token !== 'string' || token.length === 0) return { kind: 'stale' };
+  const isBridge = token.startsWith(BROWSER_SURFACE_CLAIM_PREFIX);
   const entry = live.get(token);
-  if (entry === undefined) return { kind: 'stale' };
-  if (!paneClaimStillHolds(entry)) {
+  if (entry === undefined) return { kind: 'stale', ...(isBridge && { browserBridge: true as const }) };
+  if ((entry.expiresAt !== undefined && entry.expiresAt <= now()) || !paneClaimStillHolds(entry)) {
     dropClaim(token);
-    return { kind: 'stale' };
+    return { kind: 'stale', ...(isBridge && { browserBridge: true as const }) };
   }
   return {
     kind: 'bound',
     workspaceId: entry.workspaceId,
     ...(entry.ptyId !== undefined && { ptyId: entry.ptyId }),
     ...(entry.browserOnly && { browserOnly: true as const }),
+    ...(entry.browserSurfaceId && { browserSurfaceId: entry.browserSurfaceId }),
+    ...(entry.expiresAt !== undefined && { bridgeExpiresAt: entry.expiresAt }),
   };
 }
 

@@ -633,6 +633,15 @@ export class CdpPipeRelay {
       local: proof.local,
     });
     this.attached.set(ws, { identity, end: client.close });
+    if (identity.bridgeExpiresAt !== undefined) {
+      const remaining = identity.bridgeExpiresAt - Date.now();
+      if (remaining <= 0) ws.close(1008, 'Browser Bridge grant expired');
+      else {
+        const expiry = setTimeout(() => ws.close(1008, 'Browser Bridge grant expired'), remaining);
+        expiry.unref?.();
+        ws.once('close', () => clearTimeout(expiry));
+      }
+    }
     ws.on('pong', () => client.pong());
     ws.on('message', (data, isBinary) => {
       if (isBinary) return; // CDP is text

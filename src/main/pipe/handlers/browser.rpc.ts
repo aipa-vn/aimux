@@ -141,6 +141,7 @@ import type {
 } from '../../audit/shadowRejectionLog';
 import type { BrowserBackendStore } from '../../browser-session/BrowserBackendStore';
 import { closeRelayClients, relayAdmissionRefusal, relaySweepMark, relaySweptSince, revokeRelayTokens, type ChromeBackendClient, type ChromeLauncherRegistry } from '../../browser-session/ChromeLauncher';
+import { mintBrowserSurfaceClaimToken, revokeBrowserSurfaceClaimTokensFor, BROWSER_SURFACE_CLAIM_TTL_MS } from '../../workspace/workspaceClaimTrust';
 import type { CallerIdentity } from '../../browser-session/CdpPipeMux';
 import { isLiveChromeReachable } from '../../browser-session/LiveChromeClient';
 import {
@@ -1983,6 +1984,12 @@ export function registerBrowserRpc(
       throw new Error(`${method}: browser backend is 'chrome' but no Chrome launcher is wired in this build.`);
     }
     const callerPtyId = callerPaneOf(ctx);
+    const bridgeSurfaceId = ctx?.workspaceClaim?.kind === 'bound' ? ctx.workspaceClaim.browserSurfaceId : undefined;
+    if (bridgeSurfaceId) {
+      const owner = chromeRegistry.ownerOfSurface(bridgeSurfaceId);
+      if (!owner || !workspaceId || owner.workspaceId !== workspaceId) throw new Error(`${method}: the shared Managed Chrome tab is no longer available in this workspace.`);
+      return { profile: owner.profile, paneBound: chromeRegistry.isPaneBound(owner.profile), ...(callerPtyId && { callerPtyId }) };
+    }
     // The human at the UI (operator lane) and an approved in-process plugin
     // (hosted lane) are not any pane's agent: with no PTY to speak for, they
     // act in the workspace's profile. Only wire callers fail closed below.
@@ -3654,6 +3661,42 @@ export function registerBrowserRpc(
   });
 
   /**
+   * browser.bridge
+   * User-approved one-tab Managed Chrome sharing.
+   */
+  router.register('browser.bridge', async (params, ctx) => {
+    const action = params['action'];
+    const surfaceId = typeof params['surfaceId'] === 'string' ? params['surfaceId'].trim() : '';
+    if (!surfaceId) throw new Error('browser.bridge requires a surfaceId.');
+    if (action === 'create') {
+      if (ctx?.operator !== true) throw new Error('Only the WMUX operator can create a Browser Bridge grant.');
+      const workspaceId = scopeFor('browser.bridge', params, ctx);
+      if (!workspaceId) throw new Error('The calling workspace is unavailable.');
+      const owner = chromeRegistry?.ownerOfSurface(surfaceId);
+      if (!owner || owner.workspaceId !== workspaceId) throw new Error('The tab is not a Managed Chrome tab owned by this workspace.');
+      const endpoint = await owner.client.endpoint();
+      if (!endpoint.piped || !owner.client.relayGrant) throw new Error('Browser Bridge requires Managed Chrome CDP pipe mode; raw CDP ports are never shared.');
+      const target = (await owner.client.cdpInfoTargets(workspaceId)).find((item) => item.surfaceId === surfaceId && item.workspaceId === workspaceId);
+      if (!target) throw new Error('The selected Managed Chrome tab is no longer available.');
+      revokeBrowserSurfaceClaimTokensFor(surfaceId);
+      closeRelayClients((identity) => identity.browserSurfaceId === surfaceId, 'Browser Bridge grant replaced');
+      revokeRelayTokens((identity) => identity.browserSurfaceId === surfaceId);
+      const token = mintBrowserSurfaceClaimToken(workspaceId, surfaceId);
+      if (!token) throw new Error('Could not create a Browser Bridge grant.');
+      return { ok: true, token, surfaceId, expiresInMs: BROWSER_SURFACE_CLAIM_TTL_MS };
+    }
+    if (action === 'revoke') {
+      const ownSurface = ctx?.workspaceClaim?.kind === 'bound' ? ctx.workspaceClaim.browserSurfaceId : undefined;
+      if (ctx?.operator !== true && ownSurface !== surfaceId) throw new Error('This caller cannot revoke another tab\'s Browser Bridge grant.');
+      const revoked = revokeBrowserSurfaceClaimTokensFor(surfaceId);
+      const disconnected = closeRelayClients((identity) => identity.browserSurfaceId === surfaceId, 'Browser Bridge grant revoked');
+      const pending = revokeRelayTokens((identity) => identity.browserSurfaceId === surfaceId);
+      return { ok: true, revoked, disconnected, pending };
+    }
+    throw new Error('browser.bridge action must be create or revoke.');
+  });
+
+  /**
    * browser.tabs
    * Workspace-exact control-plane operations for the browser_tabs MCP tool.
    * params: { action, workspaceId, surfaceId?, url? }
@@ -3764,7 +3807,8 @@ export function registerBrowserRpc(
           );
         }
       }
-      const targets = await launcher.listTargets(workspaceId);
+      const bridgeSurfaceId = ctx?.workspaceClaim?.kind === 'bound' ? ctx.workspaceClaim.browserSurfaceId : undefined;
+      const targets = (await launcher.listTargets(workspaceId)).filter((tab) => !bridgeSurfaceId || tab.surfaceId === bridgeSurfaceId);
       // The label every row carries on live, and what borrow/return act on.
       const ownerOf = (id: string) => liveOwnerOf(launcher, id, workspaceId);
       // Is the write gate actually in force? Labels are reported either way -
@@ -4825,7 +4869,12 @@ export function registerBrowserRpc(
       // Both client kinds seed only wmux-opened tabs (live additionally
       // reaches pre-existing tabs via browser_tabs + engine-side direct
       // match; a random user tab still never becomes the default pin).
-      const chromeTargets = await launcher.cdpInfoTargets(callerWorkspaceId || undefined);
+      const bridgeSurfaceId = ctx?.workspaceClaim?.kind === 'bound' ? ctx.workspaceClaim.browserSurfaceId : undefined;
+      const allChromeTargets = await launcher.cdpInfoTargets(callerWorkspaceId || undefined);
+      const chromeTargets = bridgeSurfaceId
+        ? allChromeTargets.filter((target) => target.surfaceId === bridgeSurfaceId && target.workspaceId === callerWorkspaceId)
+        : allChromeTargets;
+      if (bridgeSurfaceId && (chromeTargets.length !== 1 || !chromeTargets[0])) throw new Error('browser.cdp.info: the shared Managed Chrome tab is no longer available.');
       const disclose = canDiscloseBrowserAttachInfo(ctx);
       const decision = protectedDecisionOf(ctx);
       // Every field from the authenticated caller and main's own resolution,
@@ -4837,6 +4886,7 @@ export function registerBrowserRpc(
         // The operator lane: with grants (C3b), every target, as on the port.
         ...(ctx?.operator === true && { everyTarget: true }),
         ...(chrome.callerPtyId && { ptyId: chrome.callerPtyId }),
+        ...(bridgeSurfaceId && { browserSurfaceId: bridgeSurfaceId, surfaceTargetId: chromeTargets[0].targetId, bridgeExpiresAt: ctx?.workspaceClaim?.kind === 'bound' ? ctx.workspaceClaim.bridgeExpiresAt : undefined }),
         lane: relayLaneOf(ctx),
       };
       const wantsRelay = disclose && ep.piped && params.relay === true && !!launcher.relayGrant;
@@ -4853,7 +4903,7 @@ export function registerBrowserRpc(
       // A protected pane's caller never gets the port or its WebSocket, on
       // either transport: on the pipe it reaches Chrome through the relay (held
       // to the profile's rules); on the port there is no such route for it.
-      const attach = disclose && !decision;
+      const attach = disclose && !decision && !bridgeSurfaceId;
       return {
         ...(attach && ep.cdpPort !== undefined && { cdpPort: ep.cdpPort }),
         ...(attach && ep.wsEndpoint && { wsEndpoint: ep.wsEndpoint }),

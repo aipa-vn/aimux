@@ -233,9 +233,12 @@ describe('MCP workspace routing (source-level invariants)', () => {
     );
     // Both code-running tools share the one gate, bound to the browser lane's
     // strict workspace resolver.
-    expect(src).toMatch(
-      /const codeToolGate\s*=\s*\(tool: string\)\s*=>\s*assertCodeToolAllowed\(\s*browserToolDeps\s*,\s*tool\s*\)/,
-    );
+    const codeGateStart = src.indexOf('const codeToolGate = (tool: string) => {');
+    expect(codeGateStart).toBeGreaterThan(0);
+    const codeGate = src.slice(codeGateStart, codeGateStart + 500);
+    expect(codeGate).toContain('getBrowserBridgeContext()');
+    expect(codeGate).toContain('return Promise.reject(new Error(');
+    expect(codeGate).toContain('return assertCodeToolAllowed(browserToolDeps, tool);');
     expect(src).toMatch(
       /registerReplTools\(\s*server\s*,\s*MCP_CATALOG_OPTIONS\s*,\s*codeToolGate\s*,\s*browserTools\s*\)/,
     );
