@@ -599,7 +599,10 @@ export class RpcRouter {
             ...(claim.browserSurfaceId && { browserSurfaceId: claim.browserSurfaceId }),
             ...(claim.bridgeExpiresAt !== undefined && { bridgeExpiresAt: claim.bridgeExpiresAt }),
           }
-          : { kind: 'stale', ...(claim.browserBridge && { browserBridge: true as const }) };
+          : {
+            kind: 'stale',
+            ...(claim.kind === 'stale' && claim.browserBridge && { browserBridge: true as const }),
+          };
     }
 
     // An expired/revoked Bridge credential is never demoted to an unclaimed caller.
