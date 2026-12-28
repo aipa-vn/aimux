@@ -326,7 +326,9 @@ export function createReplToolCatalog(
     },
     strictInput: true,
     profiles: ['full', 'core'],
-    invoke: ({ session }) => {
+    invoke: async ({ session }) => {
+      const refused = await codeToolRefusal(gate, 'repl_reset', disposeReplRegistry);
+      if (refused) return refused;
       const name = session ?? DEFAULT_SESSION_NAME;
       if (!isValidSessionName(name)) {
         return text(`Invalid session name "${name}".`, true);
@@ -346,7 +348,9 @@ export function createReplToolCatalog(
     inputSchema: {},
     strictInput: true,
     profiles: ['full', 'core'],
-    invoke: () => {
+    invoke: async () => {
+      const refused = await codeToolRefusal(gate, 'repl_sessions', disposeReplRegistry);
+      if (refused) return refused;
       const sessions = getReplRegistry().list();
       const header =
         `REPL sessions are scoped to this MCP connection, capped at ${MAX_SESSIONS_PER_CONNECTION}, ` +
