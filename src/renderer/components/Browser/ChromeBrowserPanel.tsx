@@ -58,6 +58,7 @@ export default function ChromeBrowserPanel({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [bridgeToken, setBridgeToken] = useState<string | null>(null);
+  const [bridgeSurfaceId, setBridgeSurfaceId] = useState<string | null>(null);
   const [bridgeBusy, setBridgeBusy] = useState(false);
   const chromeSurfaceId = useRef<string | null>(null);
   const autoOpened = useRef(false);
@@ -151,9 +152,10 @@ export default function ChromeBrowserPanel({
   const close = async () => {
     const surfaceIdToClose = chromeSurfaceId.current;
     try {
-      if (surfaceIdToClose && bridgeToken) {
-        await window.electronAPI.rpc.invoke('browser.bridge', { action: 'revoke', workspaceId, surfaceId: surfaceIdToClose });
+      if (bridgeSurfaceId && bridgeToken) {
+        await window.electronAPI.rpc.invoke('browser.bridge', { action: 'revoke', workspaceId, surfaceId: bridgeSurfaceId });
         setBridgeToken(null);
+        setBridgeSurfaceId(null);
       }
       if (api && surfaceIdToClose) await api.closeTab(surfaceIdToClose, workspaceId);
     } catch {
@@ -180,6 +182,7 @@ export default function ChromeBrowserPanel({
       }) as { ok?: boolean; token?: string; error?: string };
       if (!result?.ok || !result.token) throw new Error(result?.error ?? 'Could not share this Managed Chrome tab.');
       setBridgeToken(result.token);
+      setBridgeSurfaceId(sharedSurfaceId);
       try { await navigator.clipboard.writeText(result.token); } catch { /* token remains visible for manual copy */ }
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -189,8 +192,8 @@ export default function ChromeBrowserPanel({
   };
 
   const revokeSharedTab = async () => {
-    const sharedSurfaceId = chromeSurfaceId.current;
-    if (!sharedSurfaceId) { setBridgeToken(null); return; }
+    const sharedSurfaceId = bridgeSurfaceId;
+    if (!sharedSurfaceId) { setBridgeToken(null); setBridgeSurfaceId(null); return; }
     setBridgeBusy(true);
     setError(null);
     try {
@@ -201,6 +204,7 @@ export default function ChromeBrowserPanel({
       }) as { ok?: boolean; error?: string };
       if (result?.ok === false) throw new Error(result.error ?? 'Could not revoke the Browser Bridge grant.');
       setBridgeToken(null);
+      setBridgeSurfaceId(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -213,9 +217,10 @@ export default function ChromeBrowserPanel({
     setBusy(true);
     setError(null);
     try {
-      if (bridgeToken && chromeSurfaceId.current) {
-        await window.electronAPI.rpc.invoke('browser.bridge', { action: 'revoke', workspaceId, surfaceId: chromeSurfaceId.current });
+      if (bridgeToken && bridgeSurfaceId) {
+        await window.electronAPI.rpc.invoke('browser.bridge', { action: 'revoke', workspaceId, surfaceId: bridgeSurfaceId });
         setBridgeToken(null);
+        setBridgeSurfaceId(null);
       }
       const result = await api.stop(workspaceId);
       if (!result.ok) {

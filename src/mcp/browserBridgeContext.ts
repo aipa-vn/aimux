@@ -14,11 +14,11 @@ export function getBrowserBridgeContext(): BrowserBridgeContext | undefined {
   const scope = scopeOrRefuse('the Browser Bridge target');
   return scope ? scope.browserBridge : singleChildContext;
 }
-export function clearBrowserBridgeContext(): void {
+export function clearBrowserBridgeContext(notify = true): void {
   const scope = getConnectionScope();
   const context = scope ? scope.browserBridge : singleChildContext;
   if (scope) scope.browserBridge = undefined; else singleChildContext = undefined;
-  if (context) {
+  if (notify && context) {
     try { disconnectHandler?.(context); } catch { /* transport teardown is best-effort */ }
   }
 }

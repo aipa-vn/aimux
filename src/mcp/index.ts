@@ -1711,7 +1711,7 @@ server.tool(
     try { await sendRpc('browser.bridge', { action: 'revoke', surfaceId: bridge.surfaceId }); }
     finally {
       await PlaywrightEngine.getInstance().disconnect().catch(() => undefined);
-      clearBrowserBridgeContext();
+      clearBrowserBridgeContext(false);
       setWorkspaceToken(bridge.previousWorkspaceToken);
     }
     return { content: [{ type: 'text' as const, text: 'Browser Bridge disconnected and relay sessions revoked.' }] };

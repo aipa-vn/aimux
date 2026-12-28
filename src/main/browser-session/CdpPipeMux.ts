@@ -846,15 +846,15 @@ export class CdpPipeMux {
         this.refuseFor(client, clientId, { code: -32000, message: 'This operation is not available in a single-tab Browser Bridge.' }, command.sessionId);
         return;
       }
-      if (typeof targetId === 'string' && targetId !== bridgeIdentity.surfaceTargetId) {
+      if (typeof targetId === 'string' && targetId !== bridgeIdentity.surfaceTargetId && !this.browserTargetIds.has(targetId)) {
         this.refuseFor(client, clientId, UNKNOWN_TARGET, command.sessionId);
         return;
       }
-      if (command.sessionId === undefined && !rootMethods.has(command.method)) {
+      if ((command.sessionId === undefined || this.isBrowserSession(client, command.sessionId)) && !rootMethods.has(command.method)) {
         this.refuseFor(client, clientId, { code: -32000, message: 'Browser Bridge denied a browser-wide CDP command.' });
         return;
       }
-      if (command.sessionId === undefined && command.method === 'Browser.getWindowForTarget' && targetId !== bridgeIdentity.surfaceTargetId) {
+      if ((command.sessionId === undefined || this.isBrowserSession(client, command.sessionId)) && command.method === 'Browser.getWindowForTarget' && targetId !== bridgeIdentity.surfaceTargetId && !this.browserTargetIds.has(String(targetId))) {
         this.refuseFor(client, clientId, UNKNOWN_TARGET);
         return;
       }
