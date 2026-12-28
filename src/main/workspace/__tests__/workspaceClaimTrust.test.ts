@@ -11,7 +11,10 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { __resetWorkspaceMirrorForTest, getWorkspaceMirror } from '../WorkspaceMirror';
 import {
   __resetWorkspaceClaimTrustForTesting,
+  BROWSER_SURFACE_CLAIM_TTL_MS,
   claimTokenForPane,
+  mintBrowserSurfaceClaimToken,
+  revokeBrowserSurfaceClaimTokensFor,
   lookupWorkspaceClaim,
   mintWorkspaceClaimToken,
   reconcileWorkspaceClaims,
@@ -22,6 +25,32 @@ import {
 beforeEach(() => {
   __resetWorkspaceClaimTrustForTesting();
   __resetWorkspaceMirrorForTest();
+});
+
+describe('workspaceClaimTrust — Browser Bridge claims', () => {
+  it('binds a single-tab token and expires it after the configured TTL', () => {
+    let clock = 10_000;
+    __resetWorkspaceClaimTrustForTesting(() => clock);
+    const token = mintBrowserSurfaceClaimToken('ws-bridge', 'chrome-surface-1');
+    expect(token).toBeTruthy();
+    expect(lookupWorkspaceClaim(token)).toMatchObject({
+      kind: 'bound',
+      workspaceId: 'ws-bridge',
+      browserOnly: true,
+      browserSurfaceId: 'chrome-surface-1',
+      bridgeExpiresAt: clock + BROWSER_SURFACE_CLAIM_TTL_MS,
+    });
+    clock += BROWSER_SURFACE_CLAIM_TTL_MS;
+    expect(lookupWorkspaceClaim(token)).toEqual({ kind: 'stale', browserBridge: true });
+  });
+
+  it('revokes every token for a shared surface without affecting another surface', () => {
+    const a = mintBrowserSurfaceClaimToken('ws-bridge', 'chrome-a');
+    const b = mintBrowserSurfaceClaimToken('ws-bridge', 'chrome-b');
+    expect(revokeBrowserSurfaceClaimTokensFor('chrome-a')).toBe(1);
+    expect(lookupWorkspaceClaim(a)).toEqual({ kind: 'stale', browserBridge: true });
+    expect(lookupWorkspaceClaim(b)).toMatchObject({ kind: 'bound', browserSurfaceId: 'chrome-b' });
+  });
 });
 
 describe('workspaceClaimTrust — minting', () => {

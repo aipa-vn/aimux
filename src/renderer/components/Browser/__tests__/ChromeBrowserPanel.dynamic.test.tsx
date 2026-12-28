@@ -74,6 +74,26 @@ describe('ChromeBrowserPanel — native Chrome surface', () => {
     expect(container.querySelector('[data-chrome-runtime-status]')?.textContent).toContain('Running');
   });
 
+  it('shares the current Managed Chrome tab and exposes a copyable bearer token', async () => {
+    mount();
+    await flushEffects();
+    const share = container.querySelector<HTMLButtonElement>('[data-chrome-share]');
+    expect(share).not.toBeNull();
+    await act(async () => {
+      share?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    const api = (window as unknown as { electronAPI: { rpc: { invoke: ReturnType<typeof vi.fn> } } }).electronAPI;
+    expect(api.rpc.invoke).toHaveBeenCalledWith('browser.bridge', {
+      action: 'create',
+      workspaceId: 'workspace-1',
+      surfaceId: 'chrome-tab-1',
+    });
+    expect(container.querySelector<HTMLInputElement>('[aria-label="Browser Bridge token"]')?.value).toBe('wmux-browser-bridge:test-token');
+    expect(container.querySelector('[data-chrome-revoke-share]')).not.toBeNull();
+  });
+
   it('routes pane navigation through the owned CDP tab instead of creating a second one', async () => {
     mount();
     await flushEffects();
