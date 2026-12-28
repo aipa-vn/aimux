@@ -840,7 +840,7 @@ export class CdpPipeMux {
     const bridgeIdentity = client.kind === 'external' ? client.callerIdentity : undefined;
     if (bridgeIdentity?.surfaceTargetId) {
       const blocked = new Set(['Browser.close', 'Target.createTarget', 'Target.createBrowserContext', 'Target.disposeBrowserContext']);
-      const rootMethods = new Set(['Browser.getVersion', 'Target.getTargets', 'Target.setDiscoverTargets', 'Target.setAutoAttach', 'Target.getTargetInfo', 'Target.attachToTarget', 'Target.detachFromTarget', 'Target.attachToBrowserTarget', 'Browser.getWindowForTarget']);
+      const rootMethods = new Set(['Browser.getVersion', 'Target.getTargets', 'Target.getBrowserContexts', 'Target.setDiscoverTargets', 'Target.setAutoAttach', 'Target.getTargetInfo', 'Target.attachToTarget', 'Target.detachFromTarget', 'Target.attachToBrowserTarget', 'Browser.getWindowForTarget']);
       const targetId = command.params.targetId;
       if (blocked.has(command.method)) {
         this.refuseFor(client, clientId, { code: -32000, message: 'This operation is not available in a single-tab Browser Bridge.' }, command.sessionId);
