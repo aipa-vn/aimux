@@ -1676,7 +1676,7 @@ server.tool(
     const previousWorkspaceToken = getWorkspaceToken();
     setWorkspaceToken(token);
     try {
-      const info = await sendRpc('browser.cdp.info', { relay: true }) as {
+      const info = await sendRpc('browser.cdp.info') as {
         workspaceBackend?: string; piped?: boolean; relay?: unknown;
         targets?: Array<{ surfaceId?: string; targetId?: string; workspaceId?: string }>;
       };

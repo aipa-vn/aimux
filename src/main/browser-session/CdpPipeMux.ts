@@ -838,7 +838,7 @@ export class CdpPipeMux {
     const bridgeIdentity = client.kind === 'external' ? client.callerIdentity : undefined;
     if (bridgeIdentity?.surfaceTargetId) {
       const blocked = new Set(['Browser.close', 'Target.attachToBrowserTarget', 'Target.createTarget', 'Target.createBrowserContext', 'Target.disposeBrowserContext']);
-      const rootMethods = new Set(['Browser.getVersion', 'Target.getTargets', 'Target.setDiscoverTargets', 'Target.setAutoAttach', 'Target.getTargetInfo', 'Target.attachToTarget', 'Target.detachFromTarget', 'Browser.getWindowForTarget']);
+      const rootMethods = new Set(['Browser.getVersion', 'Target.getTargets', 'Target.setDiscoverTargets', 'Target.setAutoAttach', 'Target.getTargetInfo', 'Target.attachToTarget', 'Target.detachFromTarget', 'Target.attachToBrowserTarget', 'Browser.getWindowForTarget']);
       const targetId = command.params.targetId;
       if (blocked.has(command.method)) {
         this.refuseFor(client, clientId, { code: -32000, message: 'This operation is not available in a single-tab Browser Bridge.' }, command.sessionId);
@@ -1257,7 +1257,11 @@ export class CdpPipeMux {
 
   private granted(client: Client, targetId: string): boolean {
     if (client.kind === 'external' && client.callerIdentity?.surfaceTargetId) {
-      return targetId === client.callerIdentity.surfaceTargetId && this.urlAllowed(targetId);
+      if (targetId === client.callerIdentity.surfaceTargetId) return this.urlAllowed(targetId);
+      // Playwright needs the browser target for its CDP session bootstrap.
+      // Root-session commands are separately allowlisted above; page targets
+      // other than the explicitly shared target remain invisible.
+      return this.ownership?.typeOf(targetId) === 'browser';
     }
     if (client.kind === 'external' && !this.urlAllowed(targetId)) return false;
     if (this.ownership) {
