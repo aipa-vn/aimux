@@ -1812,8 +1812,10 @@ registerReplayTools(browserServer, browserToolDeps, MCP_CATALOG_OPTIONS);
 // the per-operation browser checks: refused on a protected pane, and wherever
 // main has not answered that the pane is unprotected.
 const codeToolGate = (tool: string) => {
-  if (getBrowserBridgeContext()) throw new Error(`${tool} is unavailable while this connection is restricted to a shared Browser Bridge tab.`);
-  assertCodeToolAllowed(browserToolDeps, tool);
+  if (getBrowserBridgeContext()) {
+    return Promise.reject(new Error(`${tool} is unavailable while this connection is restricted to a shared Browser Bridge tab.`));
+  }
+  return assertCodeToolAllowed(browserToolDeps, tool);
 };
 registerBrowserReplTool(server, browserTools, MCP_CATALOG_OPTIONS, codeToolGate);
 
