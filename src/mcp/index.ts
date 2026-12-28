@@ -1738,7 +1738,8 @@ server.tool(
   { token: z.string().min(32).max(128) },
   async ({ token }) => {
     const previousBridge = getBrowserBridgeContext();
-    const previousWorkspaceToken = previousBridge?.previousWorkspaceToken ?? getWorkspaceToken();
+    const previousEnvelopeToken = getWorkspaceToken();
+    const previousWorkspaceToken = previousBridge?.previousWorkspaceToken ?? previousEnvelopeToken;
     setBrowserBridgeContext(undefined);
     setWorkspaceToken(token);
     try {
@@ -1766,7 +1767,7 @@ server.tool(
         }],
       };
     } catch (error) {
-      setWorkspaceToken(previousWorkspaceToken);
+      setWorkspaceToken(previousEnvelopeToken);
       setBrowserBridgeContext(previousBridge);
       throw error;
     }
