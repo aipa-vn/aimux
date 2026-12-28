@@ -25,7 +25,7 @@ import { installBotTools, pinToolName } from './toolModules';
 import './botModules';
 import { isErrorShapedResult, type RpcMethod } from '../shared/rpc';
 import { BROWSER_SURFACE_CLAIM_PREFIX } from '../shared/browserBridge';
-import { clearBrowserBridgeContext, getBrowserBridgeContext, setBrowserBridgeContext } from './browserBridgeContext';
+import { clearBrowserBridgeContext, getBrowserBridgeContext, setBrowserBridgeContext, setBrowserBridgeDisconnectHandler } from './browserBridgeContext';
 import { EXECUTE_SEND_CLIENT_TIMEOUT_MS } from '../shared/executeApprovalBounds';
 import { A2A_PASTE_CLIENT_TIMEOUT_MS, NEW_TASK_SEND_CLIENT_TIMEOUT_MS } from '../shared/freshContext';
 import { MCP_WRITE_DEADLINE_MS } from '../shared/terminalWriteBudget';
@@ -38,6 +38,11 @@ import {
 import { resolveTerminalRoute, resolveCommanderRoute, type PidMapLookup } from './terminalRouting';
 import { classifyWorkspaceListResult, type WorkspaceLiveness } from './workspaceIdentity';
 import { PlaywrightEngine } from './playwright/PlaywrightEngine';
+
+setBrowserBridgeDisconnectHandler((bridge) => {
+  void PlaywrightEngine.getInstance().disconnect().catch(() => undefined);
+  void sendRpc('browser.bridge', { action: 'revoke', surfaceId: bridge.surfaceId }).catch(() => undefined);
+});
 import { getOpenerKey, noteOpenedSurface } from './playwright/surfaceRouting';
 import { describeGuardedLoad, openWithDownloadGuard, registerNavigationTools } from './playwright/tools/navigation';
 import { paneProfileRefusal } from './playwright/paneProfileRefusal';

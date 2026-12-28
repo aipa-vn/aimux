@@ -213,6 +213,10 @@ export default function ChromeBrowserPanel({
     setBusy(true);
     setError(null);
     try {
+      if (bridgeToken && chromeSurfaceId.current) {
+        await window.electronAPI.rpc.invoke('browser.bridge', { action: 'revoke', workspaceId, surfaceId: chromeSurfaceId.current });
+        setBridgeToken(null);
+      }
       const result = await api.stop(workspaceId);
       if (!result.ok) {
         setError(result.error ?? 'Chrome could not be stopped.');

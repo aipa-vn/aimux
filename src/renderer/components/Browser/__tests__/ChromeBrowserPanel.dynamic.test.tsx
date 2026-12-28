@@ -51,6 +51,7 @@ beforeEach(() => {
   };
   (window as unknown as { electronAPI: Record<string, unknown> }).electronAPI = {
     browser: { chrome: chromeApi },
+    rpc: { invoke: vi.fn(async (_method: string, _params: Record<string, unknown>) => ({ ok: true, token: 'wmux-browser-bridge:test-token' })) },
   };
 });
 

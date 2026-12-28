@@ -542,6 +542,8 @@ export class CdpPipeMux {
   private readonly pruning = new Set<string>();
   /** C2d: each target's URL as Chrome last reported it. */
   private readonly targetUrls = new Map<string, string>();
+  /** Browser targets are retained for the CDP bootstrap of single-tab grants. */
+  private readonly browserTargetIds = new Set<string>();
   /** C2d: each target's type and opener, as Chrome reported them. */
   private readonly targetFacts = new Map<string, { type?: string; openerId?: string; parentId?: string }>();
   /**
@@ -837,7 +839,7 @@ export class CdpPipeMux {
     // attach handshake; every named page target must match main's grant.
     const bridgeIdentity = client.kind === 'external' ? client.callerIdentity : undefined;
     if (bridgeIdentity?.surfaceTargetId) {
-      const blocked = new Set(['Browser.close', 'Target.attachToBrowserTarget', 'Target.createTarget', 'Target.createBrowserContext', 'Target.disposeBrowserContext']);
+      const blocked = new Set(['Browser.close', 'Target.createTarget', 'Target.createBrowserContext', 'Target.disposeBrowserContext']);
       const rootMethods = new Set(['Browser.getVersion', 'Target.getTargets', 'Target.setDiscoverTargets', 'Target.setAutoAttach', 'Target.getTargetInfo', 'Target.attachToTarget', 'Target.detachFromTarget', 'Target.attachToBrowserTarget', 'Browser.getWindowForTarget']);
       const targetId = command.params.targetId;
       if (blocked.has(command.method)) {
@@ -1261,7 +1263,7 @@ export class CdpPipeMux {
       // Playwright needs the browser target for its CDP session bootstrap.
       // Root-session commands are separately allowlisted above; page targets
       // other than the explicitly shared target remain invisible.
-      return this.ownership?.typeOf(targetId) === 'browser';
+      return this.browserTargetIds.has(targetId);
     }
     if (client.kind === 'external' && !this.urlAllowed(targetId)) return false;
     if (this.ownership) {
@@ -1450,6 +1452,13 @@ export class CdpPipeMux {
         }
         if (job.method === 'Target.getTargets' && Array.isArray(result?.targetInfos)) for (const info of result.targetInfos) this.learnUrl(info);
       }
+      if (job.method === 'Target.getTargets' && Array.isArray((frame.result as { targetInfos?: unknown[] } | undefined)?.targetInfos)) {
+        for (const raw of (frame.result as { targetInfos: Array<{ targetId?: unknown; type?: unknown }> }).targetInfos) {
+          if (typeof raw.targetId !== 'string') continue;
+          if (raw.type === 'browser') this.browserTargetIds.add(raw.targetId);
+          else this.browserTargetIds.delete(raw.targetId);
+        }
+      }
       if (this.ownership) {
         // Attributed as it arrives, before any frame held ahead of it is let go.
         this.learnReply(job, frame);
@@ -1479,6 +1488,7 @@ export class CdpPipeMux {
     if (this.opts.urlGate && event.method.startsWith('Target.')) {
       const params = event.params as { targetInfo?: unknown; targetId?: unknown } | undefined;
       if (event.method === 'Target.targetDestroyed') {
+        if (typeof params?.targetId === 'string') this.browserTargetIds.delete(params.targetId);
         // Kept until every session has heard of it; a destroyed page takes no command anyway.
         if (event.sessionId === this.discoverySession && typeof params?.targetId === 'string') {
           const gone = params.targetId;
@@ -1487,6 +1497,8 @@ export class CdpPipeMux {
         }
       } else {
         this.learnUrl(params?.targetInfo);
+        const info = params?.targetInfo as { targetId?: unknown; type?: unknown } | undefined;
+        if (typeof info?.targetId === 'string' && info.type === 'browser') this.browserTargetIds.add(info.targetId);
       }
     }
     if (this.ownership) this.learnEvent(event);
@@ -1607,7 +1619,7 @@ export class CdpPipeMux {
           return;
         }
       }
-      if (job.method === 'Target.getTargets' && (this.opts.targetGrant || this.ownership || (this.opts.urlGate && job.client.kind === 'external')) && !frame.error) {
+      if (job.method === 'Target.getTargets' && (this.opts.targetGrant || this.ownership || (this.opts.urlGate && job.client.kind === 'external') || (job.client.kind === 'external' && !!job.client.callerIdentity?.surfaceTargetId)) && !frame.error) {
         const infos = (frame.result as { targetInfos?: Array<{ targetId?: unknown }> } | undefined)?.targetInfos;
         if (Array.isArray(infos)) {
           const shown = { ...frame, result: { ...(frame.result as Record<string, unknown>), targetInfos: infos.filter((t) => typeof t.targetId === 'string' && this.granted(job.client, t.targetId)) } };
