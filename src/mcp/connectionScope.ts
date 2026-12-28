@@ -38,8 +38,6 @@ export interface RpcIdentityState {
    * unrepresentable rather than merely avoided.
    */
   workspaceToken?: string;
-  /** Operator-approved Browser Bridge target, scoped to this MCP connection. */
-  browserBridge?: { workspaceId: string; surfaceId: string; previousWorkspaceToken?: string };
   /**
    * The PTY this connection's caller runs in (`RpcRequest.callerPtyId`), so
    * main can pick that pane's Chrome profile. Per connection for the same
@@ -51,6 +49,8 @@ export interface RpcIdentityState {
 
 export interface ConnectionScope {
   rpcIdentity: RpcIdentityState;
+  /** Operator-approved Browser Bridge target, scoped to this MCP connection. */
+  browserBridge?: { workspaceId: string; surfaceId: string; previousWorkspaceToken?: string };
   /**
    * The pid the broker verified for this session against the OS peer of its
    * socket (brokerPeer.ts). Set only by the broker; the only pid its
