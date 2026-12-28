@@ -23,6 +23,7 @@ import {
 } from './hostedWorkspaceBinding';
 import type { HostedScopeAuditInput } from '../audit/shadowRejectionLog';
 import { lookupWorkspaceClaim } from '../workspace/workspaceClaimTrust';
+import { browserBridgeRpcRefusal } from '../../shared/browserBridge';
 import { isIdentityRunPty } from '../automation/runIdentity';
 import { WORKER_FENCE_REFUSED_RPC } from '../../shared/botWorkerGuard';
 import type { BrowserWorkerAnswer, BrowserWorkerCall } from '../browser-session/botBrowserAccess';
@@ -595,8 +596,22 @@ export class RpcRouter {
             workspaceId: claim.workspaceId,
             ...(claim.ptyId && { ptyId: claim.ptyId }),
             ...(claim.browserOnly && { browserOnly: true as const }),
+            ...(claim.browserSurfaceId && { browserSurfaceId: claim.browserSurfaceId }),
+            ...(claim.bridgeExpiresAt !== undefined && { bridgeExpiresAt: claim.bridgeExpiresAt }),
           }
-          : { kind: 'stale' };
+          : { kind: 'stale', ...(claim.browserBridge && { browserBridge: true as const }) };
+    }
+
+    // An expired/revoked Bridge credential is never demoted to an unclaimed caller.
+    if (ctx.workspaceClaim?.kind === 'stale' && ctx.workspaceClaim.browserBridge) {
+      return { id: request.id, ok: false, error: 'Browser Bridge grant expired or was revoked. Ask the user to share the tab again.' };
+    }
+    if (ctx.workspaceClaim?.kind === 'bound' && ctx.workspaceClaim.browserSurfaceId) {
+      const refusal = browserBridgeRpcRefusal(request.method, effectiveParams, ctx.workspaceClaim.browserSurfaceId);
+      if (refusal) return { id: request.id, ok: false, error: refusal };
+      if (request.method !== 'browser.bridge') {
+        effectiveParams = { ...effectiveParams, surfaceId: ctx.workspaceClaim.browserSurfaceId };
+      }
     }
 
     // The calling MCP server's own terminal, for per-pane Chrome profiles.

@@ -175,6 +175,12 @@ export interface CallerIdentity {
    * operator's own pane). Set by main, never from params.
    */
   readonly ptyId?: string;
+  /** Main-attested single-tab Browser Bridge scope. */
+  readonly browserSurfaceId?: string;
+  /** Current CDP target id for the granted stable surface. */
+  readonly surfaceTargetId?: string;
+  /** Absolute expiry for a Browser Bridge relay session. */
+  readonly bridgeExpiresAt?: number;
   /**
    * Which kind of caller the grant was minted for: a script in a wmux pane,
    * the first-party MCP engine, or the operator. Set by main from the
@@ -826,6 +832,31 @@ export class CdpPipeMux {
         }
       }
     }
+    // A Browser Bridge relay is a one-tab lease, not an unrestricted CDP
+    // endpoint. Restrict root-session traffic to Playwright's discovery and
+    // attach handshake; every named page target must match main's grant.
+    const bridgeIdentity = client.kind === 'external' ? client.callerIdentity : undefined;
+    if (bridgeIdentity?.surfaceTargetId) {
+      const blocked = new Set(['Browser.close', 'Target.attachToBrowserTarget', 'Target.createTarget', 'Target.createBrowserContext', 'Target.disposeBrowserContext']);
+      const rootMethods = new Set(['Browser.getVersion', 'Target.getTargets', 'Target.setDiscoverTargets', 'Target.setAutoAttach', 'Target.getTargetInfo', 'Target.attachToTarget', 'Target.detachFromTarget', 'Browser.getWindowForTarget']);
+      const targetId = command.params.targetId;
+      if (blocked.has(command.method)) {
+        this.refuseFor(client, clientId, { code: -32000, message: 'This operation is not available in a single-tab Browser Bridge.' }, command.sessionId);
+        return;
+      }
+      if (typeof targetId === 'string' && targetId !== bridgeIdentity.surfaceTargetId) {
+        this.refuseFor(client, clientId, UNKNOWN_TARGET, command.sessionId);
+        return;
+      }
+      if (command.sessionId === undefined && !rootMethods.has(command.method)) {
+        this.refuseFor(client, clientId, { code: -32000, message: 'Browser Bridge denied a browser-wide CDP command.' });
+        return;
+      }
+      if (command.sessionId === undefined && command.method === 'Browser.getWindowForTarget' && targetId !== bridgeIdentity.surfaceTargetId) {
+        this.refuseFor(client, clientId, UNKNOWN_TARGET);
+        return;
+      }
+    }
     // wmux's own methods are answered here, by the connection's local
     // answerer (the relay's proof), and never reach the browser.
     if (command.method.startsWith(LOCAL_METHOD_PREFIX)) {
@@ -1225,6 +1256,9 @@ export class CdpPipeMux {
   }
 
   private granted(client: Client, targetId: string): boolean {
+    if (client.kind === 'external' && client.callerIdentity?.surfaceTargetId) {
+      return targetId === client.callerIdentity.surfaceTargetId && this.urlAllowed(targetId);
+    }
     if (client.kind === 'external' && !this.urlAllowed(targetId)) return false;
     if (this.ownership) {
       if (client.kind !== 'external') return true;
