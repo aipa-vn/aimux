@@ -49,6 +49,8 @@ export interface RpcIdentityState {
 
 export interface ConnectionScope {
   rpcIdentity: RpcIdentityState;
+  /** Per-MCP-connection Managed Chrome Browser Bridge selection. */
+  browserBridge?: { workspaceId: string; surfaceId: string; previousWorkspaceToken?: string };
   /**
    * The pid the broker verified for this session against the OS peer of its
    * socket (brokerPeer.ts). Set only by the broker; the only pid its

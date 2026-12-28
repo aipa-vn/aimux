@@ -6,6 +6,7 @@ import type { RpcMethod, RpcResponse } from '../shared/rpc';
 import { getPipeName, getAuthTokenPath, getTcpPortPath } from '../shared/constants';
 import { BROWSER_WORKER_ENV } from '../shared/botBrowser';
 import { getConnectionScope, scopeOrRefuse } from './connectionScope';
+import { clearBrowserBridgeContext } from './browserBridgeContext';
 import { brokerStampFor } from './brokerStamp';
 import { LineFramer } from './lineFramer';
 
@@ -75,6 +76,7 @@ export function setClientIdentity(name?: string, version?: string): void {
 // cleanup work) to a plugin that has already disconnected. A reconnect must re-run the initialize
 // handshake to re-establish identity, which is the intended contract.
 export function clearClientIdentity(): void {
+  clearBrowserBridgeContext();
   const scope = getConnectionScope();
   if (scope) {
     scope.rpcIdentity.clientName = undefined;

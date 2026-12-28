@@ -1,3 +1,4 @@
+import { getBrowserBridgeContext } from '../browserBridgeContext';
 import type { RpcMethod } from '../../shared/rpc';
 import { sendRpc } from '../wmux-client';
 import { isAgentWindowScopeError } from '../../shared/liveWriteScope';
@@ -155,6 +156,11 @@ export async function requireBrowserTargetScope(
   surfaceId?: string,
 ): Promise<BrowserTargetScope> {
   const workspaceId = await deps.resolveWorkspaceId();
+  const bridge = getBrowserBridgeContext();
+  if (bridge) {
+    if (workspaceId !== bridge.workspaceId || (surfaceId && surfaceId !== bridge.surfaceId)) throw new WorkspaceScopeUnresolvedError('this MCP connection is bound to a different Browser Bridge tab.');
+    return Object.freeze({ workspaceId: bridge.workspaceId, surfaceId: bridge.surfaceId });
+  }
   if (!workspaceId) {
     throw new WorkspaceScopeUnresolvedError(
       'browser tool workspace identity resolved to an empty id.',
