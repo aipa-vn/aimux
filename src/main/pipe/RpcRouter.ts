@@ -598,7 +598,7 @@ export class RpcRouter {
             ...(claim.browserOnly && { browserOnly: true as const }),
             ...(claim.browserSurfaceId && { browserSurfaceId: claim.browserSurfaceId }),
           }
-          : { kind: 'stale', ...(claim.browserBridge && { browserBridge: true as const }) };
+          : { kind: 'stale', ...(claim.kind === 'stale' && claim.browserBridge && { browserBridge: true as const }) };
     }
 
     // A revoked, expired, or superseded Browser Bridge token remains
