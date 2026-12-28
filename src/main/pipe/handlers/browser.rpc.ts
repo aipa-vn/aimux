@@ -3678,6 +3678,9 @@ export function registerBrowserRpc(
       if (!endpoint.piped || !owner.client.relayGrant) throw new Error('Browser Bridge requires Managed Chrome CDP pipe mode; raw CDP ports are never shared.');
       const target = (await owner.client.cdpInfoTargets(workspaceId)).find((item) => item.surfaceId === surfaceId && item.workspaceId === workspaceId);
       if (!target) throw new Error('The selected Managed Chrome tab is no longer available.');
+      revokeBrowserSurfaceClaimTokensFor(surfaceId);
+      closeRelayClients((identity) => identity.browserSurfaceId === surfaceId, 'Browser Bridge grant replaced');
+      revokeRelayTokens((identity) => identity.browserSurfaceId === surfaceId);
       const token = mintBrowserSurfaceClaimToken(workspaceId, surfaceId);
       if (!token) throw new Error('Could not create a Browser Bridge grant.');
       return { ok: true, token, surfaceId, expiresInMs: BROWSER_SURFACE_CLAIM_TTL_MS };
@@ -3687,7 +3690,8 @@ export function registerBrowserRpc(
       if (ctx?.operator !== true && ownSurface !== surfaceId) throw new Error('This caller cannot revoke another tab\'s Browser Bridge grant.');
       const revoked = revokeBrowserSurfaceClaimTokensFor(surfaceId);
       const disconnected = closeRelayClients((identity) => identity.browserSurfaceId === surfaceId, 'Browser Bridge grant revoked');
-      return { ok: true, revoked, disconnected };
+      const pending = revokeRelayTokens((identity) => identity.browserSurfaceId === surfaceId);
+      return { ok: true, revoked, disconnected, pending };
     }
     throw new Error('browser.bridge action must be create or revoke.');
   });
