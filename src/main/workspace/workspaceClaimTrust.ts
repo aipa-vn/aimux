@@ -90,6 +90,8 @@ const RECONCILE_GRACE_MS = 60_000;
 const MAX_LIVE_CLAIMS = 512;
 /** Operator-issued Browser Bridge grants automatically expire after one hour. */
 export const BROWSER_SURFACE_CLAIM_TTL_MS = 60 * 60_000;
+/** Namespace lets main preserve browser-only fail-closed semantics after revoke/expiry. */
+export const BROWSER_SURFACE_CLAIM_PREFIX = 'wmux-browser-bridge:';
 
 /** Injectable for deterministic tests. */
 let now: () => number = Date.now;
@@ -168,7 +170,7 @@ export type WorkspaceClaimLookup =
     browserSurfaceId?: string;
   }
   /** A token was presented but is unknown, revoked, or its workspace is gone. */
-  | { kind: 'stale' };
+  | { kind: 'stale'; browserBridge?: true };
 
 /**
  * Mint a token bound to `workspaceId`, or `null` when there is no workspace to
@@ -187,7 +189,7 @@ export function mintBrowserSurfaceClaimToken(workspaceId: unknown, surfaceId: un
     if (entry.browserSurfaceId === surface) dropClaim(existing);
   }
   const issuedAt = now();
-  const token = `${randomUUID()}${randomUUID()}`;
+  const token = `${BROWSER_SURFACE_CLAIM_PREFIX}${randomUUID()}${randomUUID()}`;
   live.set(token, {
     workspaceId: workspace,
     browserOnly: true,
@@ -400,11 +402,13 @@ export function lookupWorkspaceClaim(token: unknown): WorkspaceClaimLookup {
   // and that does not resolve, i.e. `stale`. See `WorkspaceClaimLookup`.
   if (token === undefined) return { kind: 'unclaimed' };
   if (typeof token !== 'string' || token.length === 0) return { kind: 'stale' };
+  const isBridgeToken = token.startsWith(BROWSER_SURFACE_CLAIM_PREFIX);
   const entry = live.get(token);
-  if (entry === undefined) return { kind: 'stale' };
+  if (entry === undefined) return { kind: 'stale', ...(isBridgeToken && { browserBridge: true as const }) };
   if ((entry.expiresAt !== undefined && entry.expiresAt <= now()) || !paneClaimStillHolds(entry)) {
+    const wasBrowserBridge = entry.browserSurfaceId !== undefined || isBridgeToken;
     dropClaim(token);
-    return { kind: 'stale' };
+    return { kind: 'stale', ...(wasBrowserBridge && { browserBridge: true as const }) };
   }
   return {
     kind: 'bound',
