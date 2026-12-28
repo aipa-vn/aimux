@@ -598,7 +598,18 @@ export class RpcRouter {
             ...(claim.browserOnly && { browserOnly: true as const }),
             ...(claim.browserSurfaceId && { browserSurfaceId: claim.browserSurfaceId }),
           }
-          : { kind: 'stale' };
+          : { kind: 'stale', ...(claim.browserBridge && { browserBridge: true as const }) };
+    }
+
+    // A revoked, expired, or superseded Browser Bridge token remains
+    // browser-only in its failure state. Do not demote that caller to its
+    // normal plugin permissions; it must reconnect with a newly issued token.
+    if (ctx.workspaceClaim?.kind === 'stale' && ctx.workspaceClaim.browserBridge === true) {
+      return {
+        id: request.id,
+        ok: false,
+        error: 'Browser Bridge token is expired, revoked, or superseded. Ask the user to share the tab again and reconnect.',
+      };
     }
 
     // Browser Bridge claims grant one main-recorded tab, never an ordinary
